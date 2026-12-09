@@ -49,6 +49,9 @@ public static unsafe class Multihash
     [DllImport("libmultihash", EntryPoint = "x13_export", CallingConvention = CallingConvention.Cdecl)]
     public static extern void x13(byte* input, void* output, uint inputLength);
 
+    [DllImport("libmultihash", EntryPoint = "x15_export", CallingConvention = CallingConvention.Cdecl)]
+    public static extern void x15(byte* input, void* output, uint inputLength);
+
     [DllImport("libmultihash", EntryPoint = "x13_bcd_export", CallingConvention = CallingConvention.Cdecl)]
     public static extern void x13_bcd(byte* input, void* output);
 
