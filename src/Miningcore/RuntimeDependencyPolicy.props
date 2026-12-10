@@ -1,9 +1,9 @@
 <Project>
   <!-- Shared by publishing, the startup guard and the release validator. -->
   <PropertyGroup>
-    <MiningcoreRuntimeMinimum>10.0.15</MiningcoreRuntimeMinimum>
+    <MiningcoreRuntimeMinimum>10.0.16</MiningcoreRuntimeMinimum>
     <MiningcorePkcsSecurityMinimum>10.0.13</MiningcorePkcsSecurityMinimum>
-    <MiningcorePrivateSdkMinimum>10.0.404</MiningcorePrivateSdkMinimum>
+    <MiningcorePrivateSdkMinimum>10.0.405</MiningcorePrivateSdkMinimum>
     <RuntimeFrameworkVersion>$(MiningcoreRuntimeMinimum)</RuntimeFrameworkVersion>
   </PropertyGroup>
   <!-- These versions are deployment minima, not a bundled-runtime selection policy. -->

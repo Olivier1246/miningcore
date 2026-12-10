@@ -168,7 +168,8 @@ runtimeconfig, not just these build properties. The host refuses older framework
 Miningcore startup also checks the selected Core runtime, an actual ASP.NET shared-framework
 assembly and PKCS before opening connections, including when runtimeconfig settings were changed.
 If this guard rejects the runtime or cannot load its policy, Miningcore exits with
-operator-required status 78. The packaged service will not restart automatically; repair the
+operator-required status 78. On Linux, if the host cannot load the required shared frameworks,
+it exits 150 before Miningcore starts. The packaged service suppresses retries for both statuses. Repair the
 installation before restarting. This also applies to standalone payout ownership recovery.
 The reviewed PKCS minimum is embedded from the package reference at build time; startup enforces
 it as well as the security floor. A missing or damaged policy requires reinstalling the complete
@@ -191,7 +192,10 @@ directories. They never install an older SDK into the publishing toolchain or ch
 Network, TLS, HTTP-protocol and response-read failures receive at most three attempts with 2- and
 4-second backoff. Local archive open, write and flush failures stop immediately, as do checksum
 mismatches, archive-size violations and permanent HTTP failures.
-Each archive is capped at 128 MiB. A separate download worker has a 300-second total deadline
+Runtime fixture archives are capped at 128 MiB. A separate read-only CI job downloads the final
+Linux archives and checks the published command in SDK-free containers against serviced and
+previous runtimes. Only this job installs the SHA-512-pinned 10.0.404 SDK fixture (256 MiB cap)
+for the solution restore regression. A separate download worker has a 300-second total deadline
 covering all attempts, backoff and checksum verification; it is terminated before cleanup on timeout,
 and extraction cannot begin unless it succeeds. Windows CI explicitly selects
 Python 3.13 rather than relying on the runner's default Python.
@@ -208,10 +212,14 @@ python scripts/release/run-managed-dependency-smoke.py build/windows-x64
 ### Deployment when distribution packages lag
 
 Keep both shared frameworks patched to the latest supported .NET 10 servicing release, at least
-the common policy floor, raised to 10.0.15 for Microsoft's 10 November 2026 security servicing
-release. The Microsoft SDK lanes select 10.0.404; the Ubuntu 24.04/26.04 source lanes use
-Canonical's separately maintained SDK feature band (10.0.115 as of 11 November 2026).
-The reviewed PKCS and Microsoft.Extensions references are 10.0.15.
+the common policy floor of 10.0.16 from Microsoft's 8 December 2026 security release.
+The Microsoft SDK lanes select 10.0.405. The Ubuntu source lanes support the separately
+serviced 1xx SDK starting at 10.0.116. Both SDKs include the NuGet fix for
+[CVE-2026-136567](https://github.com/NuGet/Announcements/issues/77).
+On Windows, update Visual Studio to a serviced version before restoring through the IDE or
+Visual Studio's MSBuild. Those paths use Visual Studio's bundled NuGet client. The repository
+SDK check covers the client shipped with the selected .NET SDK.
+The reviewed PKCS and Microsoft.Extensions package references are 10.0.16.
 Both container Dockerfiles use reviewed version tags with immutable manifest-list
 SHA-256 digests from Microsoft's registry. The source SDK tag matches the CI SDK; the runtime
 tag may advance independently to any stable `10.0.x` at or above the host minimum. Advancing a
@@ -231,12 +239,14 @@ with `unknown group` ([upstream rebase issue][dependabot-docker-rebase]), recrea
 apply it manually from current `dev`, keeping both runtime references aligned and all gates enabled.
 Review these PRs promptly: immutable bases do not absorb later servicing or OS-image changes on
 rebuild. For a manual update, inspect the intended version tag with
-`docker buildx imagetools inspect mcr.microsoft.com/dotnet/aspnet:10.0.15-resolute` (substitute the
+`docker buildx imagetools inspect mcr.microsoft.com/dotnet/aspnet:10.0.16-resolute` (substitute the
 reviewed version, or the SDK image), and record its top-level `Digest` after verifying the registry
 and release. Update the `tag@sha256:...` references together and rerun the container policy and
 actual-runtime checks. SDK image updates also require matching `CI_DOTNET_SDK` values in
 `.github/workflows/dotnet.yml`, `.github/workflows/release.yml` and
-`.github/workflows/stratum-portability.yml`. Dependabot does not edit those variables, so SDK-image
+`.github/workflows/stratum-portability.yml`. Inspect the matching Alpine SDK tag in MCR and
+update the Alpine manifest-list digest in the portability workflow in the same change.
+The musl smoke verifies the SDK version inside the pinned image. Dependabot does not edit those variables, so SDK-image
 PRs will fail the coordination gate until a maintainer updates all three; review the private SDK
 minimum separately. Digests prevent retargeting after review, but do not establish
 that the original image is trustworthy. Keep actual-runtime validation and provenance checks.
@@ -274,7 +284,7 @@ export MININGCORE_PRIVATE_DOTNET_ROOT="$DOTNET_ROOT"
 ```
 
 The private SDK must be stable .NET 10 at or above `MiningcorePrivateSdkMinimum` in the shared
-policy (currently 10.0.404), selected in `PATH`, and separate from `/usr/lib/dotnet`. Its resolved
+policy (currently 10.0.405), selected in `PATH`, and separate from `/usr/lib/dotnet`. Its resolved
 host must not be owned by any dpkg package; a Microsoft APT installation under `/usr/share/dotnet`
 is not a private archive installation. Package-query errors fail closed. Both frameworks must also
 meet the runtime floor. Canonical's separately maintained SDK feature band remains supported by
@@ -284,15 +294,12 @@ This explicit selection does not authenticate
 the archive; verify Microsoft's SHA-512 first. Native packages still come from Canonical, and no
 Microsoft APT feed is added. On 11 November 2026, the source-lane servicing checks confirmed
 Canonical SDK 10.0.115 with Core/ASP.NET 10.0.15 on both Ubuntu 24.04 and 26.04.
-Both lanes now use the Canonical host and packages, available in `noble-security`
-and `resolute-security`, respectively, with the same package checks, runtime floors
-and published binding smoke. Prepending `/usr/bin`
-also selects Ubuntu's APT CMake/native toolchain ahead of runner-local tools. A later step verifies
-that ordering and the resolved SDK and native tool paths. A separate apphost launch
-clears `DOTNET_ROOT` and `DOTNET_ROOT_X64` and checks Ubuntu's registered installation files,
-including the architecture-specific override when present. This exercises the operator's unaided
-`./Miningcore` launch in addition to the pinned-runtime checks. See Microsoft's
-[runtime discovery guidance][runtime-discovery].
+On 10 December, both hosted Ubuntu source-build runners still supplied runtime packages
+below 10.0.16. Both required lanes now use the reviewed private SDK with Ubuntu's native
+toolchain and run the published binding checks. Each lane also checks the Canonical host
+after upgrading its Ubuntu packages. Once a lane reports catch-up, restore its Canonical
+build and unaided apphost launch check as described below. Operators can check the service's
+registered runtime location using Microsoft's [runtime discovery guidance][runtime-discovery].
 
 The package checks verify path, dpkg ownership and Ubuntu maintainer metadata; the maintainer
 field alone is not proof of Canonical origin. Use trusted, authenticated Ubuntu APT sources and
@@ -308,11 +315,9 @@ select its host and both root variables, then run the source build, published ru
 and native known-answer tests. The private root is first in `PATH`, immediately followed by
 `/usr/bin` so both routes use Ubuntu's APT native toolchain. A later step verifies the persisted
 ordering and resolved `dotnet`, `cmake` and `c++` paths. These jobs do not replace either required
-Canonical source lane.
-They deliberately omit the catch-up sentinel: Canonical availability is expected in this exercise.
+source lane. Only the required fallback lanes run the Canonical catch-up sentinel.
 
-If a future servicing gap requires temporarily switching the default source lanes to a private SDK,
-make the following coordinated change in one PR:
+The December fallback follows these steps. Use the same procedure for future servicing gaps:
 
 1. Use the optional private job's pinned `setup-dotnet` action, isolated install directory and build
    step as the template for both required source jobs. Preserve their check names and target matrix.
@@ -325,8 +330,13 @@ make the following coordinated change in one PR:
 3. Retain published runtime/native validation and native vectors. Drop the unaided Canonical
    apphost check from the temporary private lane and restore it on catch-up: during a servicing gap
    it would test the lagging Canonical runtime, not certify the private installation.
+   The source-build test resolves `dotnet` from `PATH` and passes its absolute path to the
+   installed preflight. That path points to the private host during fallback and to
+   `/usr/bin/dotnet` when the required lanes switch back to Canonical.
 4. Enable `check-canonical-servicing.sh` in each temporary default lane. Only its specific
-   under-serviced-framework refusal passes; unexpected failures or Canonical catch-up fail CI.
+   servicing-lag results pass. The verifier resolves the SDK from the repository root, checks
+   the selected Canonical SDK against the same MSBuild guard as restore, and checks both
+   shared frameworks. Run the sentinel after native and published-runtime validation.
 5. Update the workflow-policy tests to enforce that temporary selection, sentinel and mandatory
    smokes, instead of their current prohibition on private setup in the Canonical lanes. Run the
    helper regressions and both real source builds before adopting the fallback.
@@ -357,8 +367,19 @@ Environment=DOTNET_ROOT=/opt/dotnet-miningcore
 
 Schedule a maintenance window. Confirm the release comes from the approved commit and verify its
 published checksums. Before stopping the service, preserve its complete tested release,
-unit/drop-ins and configuration, and rehearse rollback with a supported patched runtime. Run the
-published dependency smoke using the intended host in `PATH`; inspect `systemctl cat miningcore`
+unit/drop-ins and configuration, and rehearse rollback with a supported patched runtime.
+Both Linux archives and the Ubuntu source-build scripts supply the compiled probe. Change into
+the extracted archive or the source build's publish directory. Stage it where the service user
+can traverse every parent directory, read the files and execute the runner. An administrator's
+private home directory usually prevents that access. Set `DOTNET_HOST` to the absolute dotnet
+executable from the effective `ExecStart`. From an administrator shell, run:
+
+```sh
+sudo -u miningcore ./scripts/release/check-runtime.sh . "$DOTNET_HOST"
+```
+
+Use the configured service account if its name differs. Require the check to pass with the
+staged application's manifests before stopping the pool. Inspect `systemctl cat miningcore`
 and the service account's effective `DOTNET_ROOT`, `DOTNET_ROOT_X64` and roll-forward settings
 privately (environment files may contain secrets). Shell runtime inventories alone do not prove
 service selection. Stop Miningcore cleanly before replacing files, reload the unit with
@@ -392,8 +413,12 @@ remain offline; this procedure does not declare the older runtime safe for servi
 Keep this exception read-only: future commands that modify evidence, acknowledge incidents,
 submit payments or start services must remain inside the enforced runtime boundary.
 
-Baseline source: [Microsoft .NET 10.0.15 servicing release][november-servicing], published
-10 November 2026. Assess package-specific advisories as well as the shared frameworks: a runtime
+The [December security bulletin](https://devblogs.microsoft.com/dotnet/dotnet-and-dotnet-framework-december-2026-servicing-updates/)
+also calls for separate NuGet updates if the resolved graph contains
+`Microsoft.AspNetCore.Grpc.JsonTranscoding`, `System.Security.Cryptography.Cose` or
+`System.Net.Http.WinHttpHandler`. Inspect the restored graph and publish output when upgrading dependencies.
+
+The [November servicing release][november-servicing] also had a package-specific advisory. A runtime
 update cannot fix an affected `System.Formats.Cbor` NuGet dependency (CVE-2026-118747).
 Check every restored project and the published dependency manifest; update CBOR separately if
 present, and retain the complete transitive vulnerable-package audit as release evidence.

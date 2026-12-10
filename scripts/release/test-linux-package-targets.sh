@@ -112,6 +112,24 @@ repack_fixture() {
 mkdir -p "$publish_dir" "$output_dir" "$complete_dir"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$publish_dir/Miningcore"
 chmod 0755 "$publish_dir/Miningcore"
+# This packaging fixture uses synthetic native and managed binaries. The separate
+# archive-runtime job executes the real packaged probe for both release targets.
+mkdir "$work_dir/bin"
+cat > "$work_dir/bin/dotnet" <<'STUB'
+#!/bin/sh
+set -eu
+test "$1" = build
+test "${2##*/}" = Miningcore.ManagedDependencySmoke.csproj
+test "$5" = -o
+mkdir -p "$6"
+echo 'fixture assembly' > "$6/Miningcore.ManagedDependencySmoke.dll"
+STUB
+chmod +x "$work_dir/bin/dotnet"
+export PATH="$work_dir/bin:$PATH"
+printf '%s\n' '{"runtimeOptions":{"frameworks":[{"name":"Microsoft.AspNetCore.App","version":"10.0.16"}]}}' \
+  > "$publish_dir/Miningcore.runtimeconfig.json"
+printf '%s\n' '{"runtimeTarget":{"name":"fixture"},"libraries":{},"targets":{"fixture":{}}}' \
+  > "$publish_dir/Miningcore.deps.json"
 
 python3 - \
   "$repository_root/scripts/release/assert-linux-native-symbol-contracts.py" \
@@ -268,7 +286,11 @@ for ubuntu_version in "${MININGCORE_LINUX_RELEASE_TARGETS[@]}"; do
   recorded_source=$(sed -n 's/^Source commit: //p' "$extracted/$package_root/BUILD-INFO")
   grep -Fq "https://github.com/$GITHUB_REPOSITORY/blob/$recorded_source/scripts/test-lab/" "$extracted/$package_root/INSTALL.md"
   grep -Fxq "[Installation and upgrade guide for this build](https://github.com/fixture/miningcore/blob/$recorded_source/docs/releases.md)" "$work_dir/notes.md"
-  grep -Fq 'both .NET and ASP.NET Core 10.0.15 or later within .NET 10' "$work_dir/notes.md"
+  grep -Fq 'both .NET and ASP.NET Core 10.0.16 or later within .NET 10' "$work_dir/notes.md"
+  test -x "$extracted/$package_root/scripts/release/check-runtime.sh"
+  test -s "$extracted/$package_root/Miningcore.ManagedDependencySmoke.dll"
+  grep -Fxq '10.0.16 framework' "$extracted/$package_root/scripts/release/pkcs-binding.txt"
+  grep -Fq "https://github.com/fixture/miningcore/blob/$recorded_source/docs/dependency-security.md#deployment-when-distribution-packages-lag" "$work_dir/notes.md"
   for asset in miningcore.service configure-postgresql-ordering.sh postgresql-ordering.conf.example; do
     cmp "$repository_root/packaging/systemd/$asset" "$extracted/$package_root/systemd/$asset"
   done

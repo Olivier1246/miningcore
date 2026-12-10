@@ -65,6 +65,9 @@ trap cleanup EXIT
 mkdir -p "$package_root" "$package_root/examples" "$package_root/migrations" \
     "$package_root/systemd" "$package_root/scripts/ops" "$package_root/scripts/release" "$output_dir"
 cp -a "$publish_dir/." "$package_root/"
+# Build against this publish. Ship only the probe assembly and its reviewed
+# binding expectations; the operator runs it with Miningcore's own manifests.
+python3 "$repository_root/scripts/release/run-managed-dependency-smoke.py" "$package_root" --install
 cp "$repository_root/README.md" "$repository_root/LICENSE" \
     "$repository_root/config.example.json" "$package_root/"
 cp "$repository_root/examples/README.md" "$repository_root"/examples/*.json \
@@ -107,6 +110,7 @@ if [[ -f "$package_root/pearl/miningcore-pearl-worker" ]]; then
     (cd "$package_root/pearl" && sha256sum --check --quiet SHA256SUMS)
 fi
 chmod 0755 "$package_root/Miningcore" \
+    "$package_root/scripts/release/check-runtime.sh" \
     "$package_root/systemd/configure-postgresql-ordering.sh"
 find "$package_root" -maxdepth 1 -type f -name '*.so' -exec chmod 0755 {} +
 

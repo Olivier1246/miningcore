@@ -9,6 +9,7 @@ set -euo pipefail
 sudo apt-get -o Acquire::Retries=3 update
 sudo apt-get -o Acquire::Retries=3 -y install \
   dotnet-sdk-10.0 \
+  python3 \
   git \
   cmake \
   ninja-build \
@@ -38,4 +39,5 @@ bash scripts/release/verify-ubuntu-dotnet-sdk.sh
   bash ../../scripts/release/run-warning-audited-dotnet.sh "$BUILD_LOG" \
     publish -c Release --framework net10.0 -o "$BUILDIR" \
     "${BUILD_IDENTITY_ARGS[@]}"
+  python3 ../../scripts/release/run-managed-dependency-smoke.py "$BUILDIR" --install
 )
