@@ -808,9 +808,14 @@ It starts no mining, API or wallet services and exits after recovery. Substitute
 for custom layouts. Preserve PostgreSQL environment settings (such as `PGSSLROOTCERT`) and
 certificate access. Do not change database roles to bypass a permission failure.
 Standalone recovery requires the same patched runtime as the service: .NET and ASP.NET Core
-10.0.15 or later in .NET 10, with the release's reviewed PKCS dependency. Runtime-policy
-failure returns operator-required status 78 before any database connection; only the separate
-read-only share-recovery verification command has a warning-only exemption.
+10.0.16 or later in .NET 10, with the release's reviewed PKCS dependency. On Linux, if
+the selected host only has 10.0.15, it reports a missing framework and exits **150** before
+Miningcore starts. If Miningcore starts and its managed dependency guard rejects the installation,
+recovery exits **78** before connecting to PostgreSQL. The packaged service suppresses retries
+for both statuses. Repair the service host, run the [preflight from the staged archive or Ubuntu
+source build](dependency-security.md#deployment-when-distribution-packages-lag), then retry with
+that same host. The read-only share-recovery verification command can warn and continue only
+when the .NET host can start it.
 
 The assistant displays the database, role, endpoint, ownership schema/relation identity, previous
 host/PID, acquisition time and owner token/generation. Option **2** refreshes these details and

@@ -12,7 +12,7 @@ permissions:
 
 # Advance this published servicing SDK in all three workflows together.
 env:
-  CI_DOTNET_SDK: '10.0.404'
+  CI_DOTNET_SDK: '10.0.405'
 
 jobs:
   alpine-musl:
@@ -39,8 +39,10 @@ jobs:
           --workdir /workspace \
           --env DOTNET_CLI_TELEMETRY_OPTOUT=1 \
           --env DOTNET_NOLOGO=1 \
-          mcr.microsoft.com/dotnet/sdk:10.0-alpine \
+          --env EXPECTED_DOTNET_SDK="${{ env.CI_DOTNET_SDK }}" \
+          mcr.microsoft.com/dotnet/sdk:${{ env.CI_DOTNET_SDK }}-alpine3.24@sha256:044eb0d119adb0b9f8a2a9ad039742d61aa70ff17a8e9d67648464250da0193e \
           sh -euc '
+            test "$(dotnet --version)" = "$EXPECTED_DOTNET_SDK"
             apk add --no-cache git
             git config --global --add safe.directory /workspace
             dotnet test src/Miningcore.Tests/Miningcore.Tests.csproj \

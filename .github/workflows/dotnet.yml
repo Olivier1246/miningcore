@@ -23,7 +23,7 @@ on:
 
 # Advance this published servicing SDK in all three workflows together.
 env:
-  CI_DOTNET_SDK: '10.0.404'
+  CI_DOTNET_SDK: '10.0.405'
 
 jobs:
   build:
@@ -576,9 +576,6 @@ jobs:
     # be hidden by success on the primary lane.
     runs-on: ubuntu-${{ matrix.ubuntu }}
     timeout-minutes: 45
-    env:
-      DOTNET_ROOT: /usr/lib/dotnet
-      DOTNET_ROOT_X64: /usr/lib/dotnet
     strategy:
       fail-fast: false
       matrix:
@@ -591,7 +588,14 @@ jobs:
         persist-credentials: false
         fetch-depth: 0
 
-    - name: Verify source-build runner identity
+    - name: Setup reviewed private SDK for source builds
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      env:
+        DOTNET_INSTALL_DIR: ${{ runner.temp }}/miningcore-dotnet
+      with:
+        dotnet-version: ${{ env.CI_DOTNET_SDK }}
+
+    - name: Build with private SDK and Canonical native dependencies
       shell: bash
       run: |
         set -euo pipefail
@@ -599,34 +603,29 @@ jobs:
         test "$ID" = ubuntu
         test "$VERSION_ID" = "${{ matrix.ubuntu }}"
         test "$(uname -m)" = x86_64
-
-    # Build with Canonical's serviced packages; preflight enforces the policy floor.
-    # /usr/bin also selects APT's CMake/native toolchain ahead of runner-local tools.
-    - name: Build with Canonical SDK and dependencies
-      shell: bash
-      run: |
-        unset MININGCORE_PRIVATE_DOTNET_ROOT DOTNET_HOST_PATH DOTNET_ROLL_FORWARD
-        export PATH="/usr/bin:$PATH"
-        echo "/usr/bin" >> "$GITHUB_PATH"
+        unset DOTNET_HOST_PATH DOTNET_ROLL_FORWARD
+        export DOTNET_ROOT_X64="$DOTNET_ROOT"
+        echo "DOTNET_ROOT_X64=$DOTNET_ROOT" >> "$GITHUB_ENV"
+        export MININGCORE_PRIVATE_DOTNET_ROOT="$DOTNET_ROOT"
+        # Keep the private SDK first, then Ubuntu's APT native toolchain.
+        export PATH="$DOTNET_ROOT:/usr/bin:$PATH"
+        # The runner de-duplicates entries and prepends them in reverse order.
+        printf '%s\n' /usr/bin "$DOTNET_ROOT" >> "$GITHUB_PATH"
         ./build-ubuntu-${{ matrix.ubuntu }}.sh \
           "$GITHUB_WORKSPACE/build/ubuntu-${{ matrix.ubuntu }}"
 
-    - name: Verify persisted Canonical SDK and native toolchain selection
+    - name: Verify persisted private SDK and native toolchain selection
       shell: bash
       run: |
         set -euo pipefail
         printf 'PATH=%s\n' "$PATH"
-        test "${PATH#/usr/bin:}" != "$PATH"
-        test "$(readlink -f "$(command -v dotnet)")" = /usr/lib/dotnet/dotnet
+        test "${PATH#"$DOTNET_ROOT:/usr/bin:"}" != "$PATH"
+        test "$(command -v dotnet)" = "$DOTNET_ROOT/dotnet"
         test "$(command -v cmake)" = /usr/bin/cmake
         test "$(command -v c++)" = /usr/bin/c++
+        test "$DOTNET_ROOT_X64" = "$DOTNET_ROOT"
         command -v dotnet cmake c++
-
-    - name: Validate unaided apphost discovery
-      shell: bash
-      run: >-
-        bash scripts/release/test-ubuntu-apphost-discovery.sh
-        "$GITHUB_WORKSPACE/build/ubuntu-${{ matrix.ubuntu }}"
+        cmake --version
 
     - name: Validate published native libraries and runtime paths
       shell: bash
@@ -652,6 +651,10 @@ jobs:
         bash scripts/release/test-native-cpu-portability.sh "$GITHUB_WORKSPACE/build/ubuntu-24.04"
         bash scripts/release/test-blake2b-key-contract.sh "$GITHUB_WORKSPACE/build/ubuntu-24.04"
         bash scripts/release/test-randomx-cpu-os-state.sh "${TMPDIR:-/tmp}"
+
+    - name: Detect Canonical servicing catch-up
+      shell: bash
+      run: bash scripts/release/check-canonical-servicing.sh
 
   build-private-ubuntu-source:
     name: Build Ubuntu ${{ matrix.ubuntu }} private source

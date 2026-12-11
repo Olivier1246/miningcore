@@ -3,7 +3,9 @@
 set -euo pipefail
 
 dotnet_path=$(readlink -f "$(command -v dotnet)")
-policy="$(dirname "${BASH_SOURCE[0]}")/../../src/Miningcore/RuntimeDependencyPolicy.props"
+repository_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$repository_root" # Resolve the selected SDK using Miningcore's global.json.
+policy="$repository_root/src/Miningcore/RuntimeDependencyPolicy.props"
 
 if [[ -n "${MININGCORE_PRIVATE_DOTNET_ROOT:-}" ]]; then
   private_host=$(readlink -f "$MININGCORE_PRIVATE_DOTNET_ROOT/dotnet")
@@ -69,9 +71,38 @@ else
     exit 1
   fi
 
-  if ! dotnet --list-sdks | grep -Eq '^10\.[^ ]+ \[/usr/lib/dotnet/sdk\]$'; then
+  sdks=$(dotnet --list-sdks)
+  if ! grep -Eq '^10[.]0[.][0-9]+ \[/usr/lib/dotnet/sdk\]$' <<<"$sdks"; then
     echo "A Canonical-layout .NET 10 SDK was not found under /usr/lib/dotnet/sdk" >&2
-    dotnet --list-sdks >&2
+    echo "$sdks" >&2
+    exit 1
+  fi
+
+  if sdk_version=$(LC_ALL=C DOTNET_CLI_UI_LANGUAGE=en dotnet --version 2>&1); then
+    if ! grep -Fxq "$sdk_version [/usr/lib/dotnet/sdk]" <<<"$sdks" ||
+        [[ ! "$sdk_version" =~ ^10[.]0[.][0-9]+$ ]]; then
+      echo "Selected SDK $sdk_version is outside the Canonical .NET 10 inventory" >&2
+      exit 1
+    fi
+  else
+    status=$?
+    echo "$sdk_version" >&2
+    # Linux low byte of hostfxr's SdkResolveFailure. Other resolver errors are fatal.
+    if [[ $status == 155 && "$sdk_version" == *'A compatible .NET SDK was not found.'* ]]; then
+      echo "Wait for serviced Canonical packages compatible with global.json." >&2
+      exit 78
+    fi
+    exit 1
+  fi
+
+  # Apply the same target as solution restore without fetching packages.
+  if ! diagnostic=$(LC_ALL=C DOTNET_CLI_UI_LANGUAGE=en dotnet msbuild src/Miningcore/Miningcore.csproj \
+      -nologo -verbosity:quiet -target:RequireServicedNuGetSdk 2>&1); then
+    echo "$diagnostic" >&2
+    if [[ "$diagnostic" == *': error MCSDK001:'* ]]; then
+      echo "Wait for serviced Canonical packages with a fixed NuGet client." >&2
+      exit 78
+    fi
     exit 1
   fi
 fi

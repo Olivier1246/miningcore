@@ -33,7 +33,16 @@ class DownloadTests(unittest.TestCase):
         self.sleep = self.enterContext(patch.object(fixture.time, "sleep"))
 
     def download(self):
-        fixture.download_verified("https://example.invalid/runtime.zip", self.archive, self.digest)
+        fixture.download_verified("https://example.invalid/runtime.zip", self.archive, self.digest,
+                                  fixture.MAX_ARCHIVE_BYTES)
+
+    def test_previous_sdk_worker_uses_sdk_limit_and_reviewed_digest(self):
+        argv = ["installer", str(self.archive), "--rid", "linux-x64", "--previous-sdk", "--download-only"]
+        with patch.object(sys, "argv", argv), patch.object(fixture, "download_verified") as download:
+            fixture.main()
+        download.assert_called_once_with(
+            "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.404/dotnet-sdk-10.0.404-linux-x64.tar.gz",
+            self.archive.resolve(), fixture.PREVIOUS_SDK_HASH, 256 * 1024 * 1024)
 
     def test_transient_failures_retry_with_bounded_backoff(self):
         self.opener.side_effect = [urllib.error.URLError("network"),
@@ -123,6 +132,20 @@ class DownloadTests(unittest.TestCase):
 
 
 class WorkerTests(unittest.TestCase):
+    def test_previous_sdk_download_has_one_deadline_before_tar_extraction(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            destination = Path(temporary) / "old-sdk"
+            argv = ["installer", str(destination), "--rid", "linux-x64", "--previous-sdk"]
+            with patch.object(sys, "argv", argv), \
+                    patch.object(fixture.subprocess, "run", side_effect=subprocess.TimeoutExpired("worker", 300)) as worker, \
+                    patch.object(fixture.tarfile, "open") as extract:
+                with self.assertRaisesRegex(ValueError, "total download deadline"):
+                    fixture.main()
+            self.assertIn("--previous-sdk", worker.call_args.args[0])
+            self.assertEqual(300, worker.call_args.kwargs["timeout"])
+            extract.assert_not_called()
+            self.assertFalse(destination.exists())
+
     def test_total_deadline_terminates_a_stalled_worker(self):
         with tempfile.TemporaryDirectory() as temporary:
             worker = Path(temporary) / "stalled.py"
@@ -148,6 +171,27 @@ class WorkerTests(unittest.TestCase):
 
 
 class BuildPolicyTests(unittest.TestCase):
+    def test_sdk_feature_band_boundaries_before_restore(self):
+        guard = HERE.parents[1] / "Directory.Build.targets"
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "restore.proj"
+            project = ET.Element("Project")
+            ET.SubElement(project, "Import", Project=str(guard))
+            ET.SubElement(project, "Target", Name="Restore")
+            ET.ElementTree(project).write(path, encoding="utf-8")
+            for version, accepted in (("10.0.115", False), ("10.0.116", True),
+                                      ("10.0.199", True), ("10.0.200", False),
+                                      ("10.0.204", False), ("10.0.303", False), ("10.0.400", False),
+                                      ("10.0.404", False), ("10.0.405", True)):
+                with self.subTest(version=version):
+                    result = subprocess.run(["dotnet", "msbuild", str(path), "-nologo", "-t:Restore",
+                                             "-p:UsingMicrosoftNETSdk=true", f"-p:NETCoreSdkVersion={version}"],
+                                            capture_output=True, text=True, timeout=60)
+                    self.assertEqual(accepted, result.returncode == 0, result.stdout + result.stderr)
+                    if not accepted:
+                        self.assertIn(f"Selected .NET SDK {version}", result.stdout + result.stderr)
+                        self.assertIn("CVE-2026-136567", result.stdout + result.stderr)
+
     def invoke(self, versions):
         # Exercise the actual committed target without restoring packages or compiling native code.
         source = ET.parse(HERE.parents[1] / "src/Miningcore/Miningcore.csproj")

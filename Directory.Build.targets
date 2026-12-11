@@ -1,0 +1,11 @@
+<Project InitialTargets="RequireServicedNuGetSdk">
+  <!-- global.json permits newer feature bands so Ubuntu and Microsoft's SDK can
+       both build the project. Some higher-numbered SDKs still carry the old NuGet. -->
+  <Target Name="RequireServicedNuGetSdk" Condition="'$(UsingMicrosoftNETSdk)' == 'true'">
+    <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0.116')) Or
+                      ($([MSBuild]::VersionGreaterThanOrEquals('$(NETCoreSdkVersion)', '10.0.200')) And
+                       $([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '10.0.405')))"
+           Code="MCSDK001"
+           Text="Selected .NET SDK $(NETCoreSdkVersion) has an unserviced NuGet client. Update the selected band to a serviced SDK (10.0.116+ in 1xx, or 10.0.405+), or remove the unserviced band so global.json can select an installed serviced SDK. See CVE-2026-136567." />
+  </Target>
+</Project>

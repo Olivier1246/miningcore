@@ -18,8 +18,8 @@ RestartSec=5
 # Exit 74 means accepted shares were stored by neither PostgreSQL nor the recovery journal.
 # Automatic restart is unsafe until the operator has reconciled the journal and fatal marker.
 # Exit 78 requires operator repair (payout ownership, timestamp configuration or runtime policy).
-# Do not restart in a loop while that repair is outstanding.
-RestartPreventExitStatus=74 78
+# Exit 150 means the Linux .NET host could not find a required shared framework.
+RestartPreventExitStatus=74 78 150
 KillSignal=SIGTERM
 TimeoutStartSec=30
 # Miningcore reserves part of its 45-second host budget for durable recovery state. Keep a

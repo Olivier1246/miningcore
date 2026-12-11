@@ -152,10 +152,11 @@ echo 'PASS: simultaneous shutdown stops Miningcore before PostgreSQL'
 
 # The packaged helper supplies the actual cluster dependency, not a blanket umbrella.
 grep -q '^After=' "$repo/packaging/systemd/postgresql-ordering.conf.example"
-grep -q '^RestartPreventExitStatus=74 78' "$repo/packaging/systemd/miningcore.service"
+restart_policy=$(grep '^RestartPreventExitStatus=' "$repo/packaging/systemd/miningcore.service")
+test "$restart_policy" = 'RestartPreventExitStatus=74 78 150'
 
 # Exercise the actual restart policy, including its ordinary-failure positive control.
-for status in 78 1; do
+for status in 74 78 150 1; do
   rm -f -- "$scratch/restarts"
   cat >"$scratch/$restart_unit" <<EOF
 [Service]
@@ -165,7 +166,7 @@ WorkingDirectory=$repo
 NoNewPrivileges=true
 Restart=on-failure
 RestartSec=200ms
-RestartPreventExitStatus=74 78
+$restart_policy
 ExecStart="$dotnet_host" $test_host exit-once $scratch/restarts $status
 EOF
   sudo install -m 0644 "$scratch/$restart_unit" "/run/systemd/system/$restart_unit"
@@ -179,11 +180,11 @@ EOF
   done
   sleep 1
   count=$(wc -l <"$scratch/restarts")
-  if [[ $status == 78 ]]; then
+  if [[ $status != 1 ]]; then
     test "$count" -eq 1
-    test "$(sudo systemctl show "$restart_unit" -p ExecMainStatus --value)" -eq 78
+    test "$(sudo systemctl show "$restart_unit" -p ExecMainStatus --value)" -eq "$status"
     test "$(sudo systemctl show "$restart_unit" -p NRestarts --value)" -eq 0
-    echo 'PASS: exit 78 prevents a real systemd restart'
+    echo "PASS: exit $status prevents a real systemd restart"
   else
     test "$count" -eq 2
     # NRestarts resets after the second invocation exits successfully. Two recorded

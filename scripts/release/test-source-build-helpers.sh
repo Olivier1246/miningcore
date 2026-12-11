@@ -130,17 +130,34 @@ printf 'dotnet %s\n' "$*" >> "$MININGCORE_HELPER_TEST_TRACE"
 
 case "${1:-}" in
   --version)
-    printf '%s\n' "${MININGCORE_HELPER_SDK_VERSION:-10.0.404}"
+    if [ -n "${MININGCORE_HELPER_EXPECT_ROOT:-}" ]; then
+      test "$PWD" = "$MININGCORE_HELPER_EXPECT_ROOT"
+    fi
+    if [ -n "${MININGCORE_HELPER_RESOLVER_STATUS:-}" ]; then
+      echo 'A compatible .NET SDK was not found.' >&2
+      exit "$MININGCORE_HELPER_RESOLVER_STATUS"
+    fi
+    printf '%s\n' "${MININGCORE_HELPER_SDK_VERSION:-10.0.405}"
     ;;
   --list-runtimes)
-    printf 'Microsoft.NETCore.App %s [/usr/lib/dotnet/shared/Microsoft.NETCore.App]\n' "${MININGCORE_HELPER_CORE_VERSION:-10.0.15}"
-    printf 'Microsoft.AspNetCore.App %s [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]\n' "${MININGCORE_HELPER_ASPNET_VERSION:-10.0.15}"
+    printf 'Microsoft.NETCore.App %s [/usr/lib/dotnet/shared/Microsoft.NETCore.App]\n' "${MININGCORE_HELPER_CORE_VERSION:-10.0.16}"
+    printf 'Microsoft.AspNetCore.App %s [/usr/lib/dotnet/shared/Microsoft.AspNetCore.App]\n' "${MININGCORE_HELPER_ASPNET_VERSION:-10.0.16}"
     ;;
   --list-sdks)
-    printf '%s\n' '10.0.100 [/usr/lib/dotnet/sdk]'
+    printf '%s [/usr/lib/dotnet/sdk]\n' "${MININGCORE_HELPER_SDK_VERSION:-10.0.405}"
+    if [ -n "${MININGCORE_HELPER_EXTRA_SDK:-}" ]; then
+      printf '%s [/usr/lib/dotnet/sdk]\n' "$MININGCORE_HELPER_EXTRA_SDK"
+    fi
+    ;;
+  msbuild)
+    test "$*" = 'msbuild src/Miningcore/Miningcore.csproj -nologo -verbosity:quiet -target:RequireServicedNuGetSdk'
+    if [ -n "${MININGCORE_HELPER_MSBUILD_ERROR:-}" ]; then
+      echo "Directory.Build.targets: error $MININGCORE_HELPER_MSBUILD_ERROR: fixture" >&2
+      exit 1
+    fi
     ;;
   --info)
-    printf '%s\n' '.NET SDK 10.0.100 (Ubuntu fixture)'
+    printf '.NET SDK %s (Ubuntu fixture)\n' "${MININGCORE_HELPER_SDK_VERSION:-10.0.405}"
     ;;
   publish)
     if [ "${LC_ALL:-}" != C ] || [ "${DOTNET_CLI_UI_LANGUAGE:-}" != en ]; then
@@ -248,9 +265,16 @@ check_sdk() {
 }
 
 check_sdk 0
-check_sdk 0 MININGCORE_HELPER_CORE_VERSION=10.0.16 MININGCORE_HELPER_ASPNET_VERSION=10.0.16
+(cd "$work_dir" && check_sdk 0 MININGCORE_HELPER_EXPECT_ROOT="$repository_root" MININGCORE_HELPER_SDK_VERSION=10.0.116)
+check_sdk 78 MININGCORE_HELPER_SDK_VERSION=10.0.115 MININGCORE_HELPER_RESOLVER_STATUS=155
+grep -Fq 'Wait for serviced Canonical packages' "$work_dir/sdk-output"
+check_sdk 78 MININGCORE_HELPER_EXTRA_SDK=10.0.116 MININGCORE_HELPER_SDK_VERSION=10.0.303 MININGCORE_HELPER_MSBUILD_ERROR=MCSDK001
+grep -Fq 'Wait for serviced Canonical packages' "$work_dir/sdk-output"
+check_sdk 1 MININGCORE_HELPER_RESOLVER_STATUS=42
+check_sdk 1 MININGCORE_HELPER_MSBUILD_ERROR=MSB1009
+check_sdk 0 MININGCORE_HELPER_CORE_VERSION=10.0.17 MININGCORE_HELPER_ASPNET_VERSION=10.0.17
 for setting in MININGCORE_HELPER_CORE_VERSION MININGCORE_HELPER_ASPNET_VERSION; do
-  for version in 10.0.14 9.0.99 11.0.0 10.0.15-preview.1; do
+  for version in 10.0.15 9.0.99 11.0.0 10.0.16-preview.1; do
     check_sdk 78 "$setting=$version"
     grep -Fq 'Wait for serviced Canonical packages' "$work_dir/sdk-output"
   done
@@ -260,16 +284,16 @@ check_sdk 1 MININGCORE_PRIVATE_DOTNET_ROOT=/usr/lib/dotnet
 check_sdk 0 MININGCORE_HELPER_PRIVATE_HOST="$work_dir/bin/dotnet" \
   MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin"
 check_sdk 78 MININGCORE_HELPER_PRIVATE_HOST="$work_dir/bin/dotnet" \
-  MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin" MININGCORE_HELPER_ASPNET_VERSION=10.0.14
+  MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin" MININGCORE_HELPER_ASPNET_VERSION=10.0.15
 check_sdk 1 MININGCORE_HELPER_PRIVATE_HOST="$work_dir/bin/dotnet" \
   MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin" MININGCORE_HELPER_SDK_VERSION=11.0.100
 
-for version in 10.0.115 10.0.403 10.0.9 10.0.405-preview.1; do
+for version in 10.0.115 10.0.404 10.0.9 10.0.406-preview.1; do
   check_sdk 1 MININGCORE_HELPER_PRIVATE_HOST="$work_dir/bin/dotnet" \
     MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin" MININGCORE_HELPER_SDK_VERSION="$version"
 done
 check_sdk 0 MININGCORE_HELPER_PRIVATE_HOST="$work_dir/bin/dotnet" \
-  MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin" MININGCORE_HELPER_SDK_VERSION=10.0.405
+  MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin" MININGCORE_HELPER_SDK_VERSION=10.0.406
 for package_status in 0 2; do
   check_sdk 1 MININGCORE_HELPER_PRIVATE_HOST="$work_dir/bin/dotnet" \
     MININGCORE_PRIVATE_DOTNET_ROOT="$work_dir/bin" MININGCORE_HELPER_PACKAGE_STATUS="$package_status"
@@ -415,6 +439,17 @@ for helper in "${helpers[@]}"; do
     "$sandbox/scripts/release/verify-ubuntu-dotnet-sdk.sh"
   cp "$repository_root/src/Miningcore/RuntimeDependencyPolicy.props" \
     "$sandbox/src/Miningcore/RuntimeDependencyPolicy.props"
+  # This harness stubs publish. The source-build jobs execute the real installed probe.
+  cat > "$sandbox/scripts/release/run-managed-dependency-smoke.py" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+if len(sys.argv) != 3 or sys.argv[2] != "--install":
+    sys.exit("Expected the operator preflight installation after publish")
+with Path(os.environ["MININGCORE_HELPER_TEST_TRACE"]).open("a") as trace:
+    print("install preflight", sys.argv[1], file=trace)
+PY
 
   bash -n "$sandbox/$helper"
 
@@ -441,6 +476,9 @@ for helper in "${helpers[@]}"; do
     echo "$helper did not reach the expected dotnet publish boundary" >&2
     cat "$trace" >&2
     exit 1
+  fi
+  if [[ $helper == build-ubuntu-* ]]; then
+    grep -Fxq "install preflight $publish_dir" "$trace"
   fi
 
   if grep -Eq -- '--(tl|terminalLogger)(:|[[:space:]]|$)' "$trace" ||

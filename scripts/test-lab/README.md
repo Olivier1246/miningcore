@@ -50,9 +50,10 @@ network access; actual publication testing remains confined to the two disposabl
 
 The documented local lab is WSL2 `Ubuntu` (Ubuntu 26.04.1), running as the ordinary
 `ubuntu` user. Keep Linux source and build outputs separate from Windows outputs.
-The system installation has .NET SDK 10.0.114/runtime 10.0.14, which is below the current
-runtime policy. Before running this revision, select a verified private SDK 10.0.404 or
-later with both .NET and ASP.NET Core 10.0.15 or later in .NET 10, following
+The original lab image has .NET SDK 10.0.114/runtime 10.0.14. With that SDK or 10.0.115,
+`dotnet --version` in the checkout reports that a compatible SDK was not found because
+`global.json` requires at least 10.0.116. Before running this revision, select a verified private SDK 10.0.405 or
+later with both .NET and ASP.NET Core 10.0.16 or later in .NET 10, following
 [the private SDK procedure](../../docs/dependency-security.md). Set
 `MININGCORE_PRIVATE_DOTNET_ROOT` to that installation and put it first in `PATH` for
 both build and live-test commands; retain the same `PATH` when invoking the root helper.

@@ -21,6 +21,7 @@ def prepare(application, output):
     print(f"Published PKCS manifest verified: {mode} binding; reference {version}", flush=True)
     subprocess.run(["dotnet", "build", str(HERE / "managed-dependency-smoke/Miningcore.ManagedDependencySmoke.csproj"),
                     "-c", "Release", "-o", str(output), "-p:TreatWarningsAsErrors=true",
+                    "-p:ContinuousIntegrationBuild=true",
                     f"-p:MiningcorePublishDir={application}"], check=True)
     (output / "pkcs-binding.txt").write_text(f"{version} {mode}\n", encoding="utf-8")
     shutil.copyfile(HERE / "run-container-dependency-smoke.sh", output / "run-container-dependency-smoke.sh")
@@ -30,7 +31,9 @@ def prepare(application, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("application", type=Path)
-    parser.add_argument("--prepare", type=Path, help="Export probe for a runtime-only container")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--prepare", type=Path, help="Export probe for a runtime-only container")
+    action.add_argument("--install", action="store_true", help="Install the operator preflight in the staged application")
     args = parser.parse_args()
     application = args.application.resolve()
     if args.prepare:
@@ -39,9 +42,18 @@ def main():
     with tempfile.TemporaryDirectory(prefix="managed-dependency-smoke-") as temporary:
         root = Path(temporary)
         version, mode = prepare(application, root / "probe")
+        assembly = "Miningcore.ManagedDependencySmoke.dll"
+        if args.install:
+            scripts = application / "scripts/release"
+            scripts.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / "probe" / assembly, application / assembly)
+            shutil.copyfile(root / "probe/pkcs-binding.txt", scripts / "pkcs-binding.txt")
+            runner = scripts / "check-runtime.sh"
+            shutil.copyfile(HERE / runner.name, runner)
+            runner.chmod(0o755)
+            return
         runtime = root / "runtime"
         shutil.copytree(application, runtime)
-        assembly = "Miningcore.ManagedDependencySmoke.dll"
         shutil.copyfile(root / "probe" / assembly, runtime / assembly)
         subprocess.run(["dotnet", "exec", "--depsfile", str(runtime / "Miningcore.deps.json"),
                         "--runtimeconfig", str(runtime / "Miningcore.runtimeconfig.json"),

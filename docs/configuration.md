@@ -981,7 +981,7 @@ manifest hash and record count before import.
 
 ### Fatal incident evidence and acknowledgement
 
-The supplied unit has `RestartPreventExitStatus=74`, while the independently stored latch blocks
+The supplied unit suppresses automatic restarts for exit 74. The independently stored latch blocks
 every normal startup, including relay configurations. An inaccessible or uncertain state directory
 also blocks startup. Notification delivery can still fail or time out; the fatal log, exit status
 and latch are the authoritative signals. A later dual-target candidate failure upgrades an earlier
