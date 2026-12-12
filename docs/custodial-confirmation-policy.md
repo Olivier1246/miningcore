@@ -79,7 +79,7 @@ inactive-block evidence; active or unavailable observations stay pending.
 
 ## XtraPool: crediting before coinbase maturity (`creditImmatureRewards`)
 
-Added in the XtraPool copy (version `xtrapool-2`), off by default. With
+Added in the XtraPool copy (version `xtrapool-3`), off by default. With
 `"creditImmatureRewards": true` next to `"minimumConfirmations": N` in a pool of a
 shared-classification family, a block is credited once the wallet reports N
 confirmations for its coinbase, even while the wallet category is still `immature`.
