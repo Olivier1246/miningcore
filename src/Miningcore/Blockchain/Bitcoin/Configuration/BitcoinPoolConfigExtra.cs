@@ -10,6 +10,15 @@ public class BitcoinPoolConfigExtra
     /// </summary>
     public int? MinimumConfirmations { get; set; }
 
+    /// <summary>
+    /// XtraPool: credit a mined block once it has <see cref="MinimumConfirmations"/>
+    /// confirmations even while the wallet still reports its coinbase as immature.
+    /// Miners are then paid from funds the pool wallet can already spend; the operator
+    /// carries the loss if such a block is orphaned after it was credited.
+    /// Default: false - a block is only credited once its coinbase has matured.
+    /// </summary>
+    public bool CreditImmatureRewards { get; set; } = false;
+
     public BitcoinAddressType AddressType { get; set; } = BitcoinAddressType.Legacy;
 
     public string BechPrefix { get; set; } = "bc";

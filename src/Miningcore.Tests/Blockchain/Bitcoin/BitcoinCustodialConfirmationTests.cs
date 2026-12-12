@@ -7,6 +7,7 @@ using Miningcore.Persistence.Model;
 using Miningcore.Rpc;
 using Newtonsoft.Json.Linq;
 using Xunit;
+using DaemonBlock = Miningcore.Blockchain.Bitcoin.DaemonResponses.Block;
 
 namespace Miningcore.Tests.Blockchain.Bitcoin;
 
@@ -46,6 +47,105 @@ public partial class BitcoinPayoutHandlerTests
                 ? Math.Min(0.999d, (double) confirmations / threshold) : 0,
                 block.ConfirmationProgress);
         }
+    }
+
+    // XtraPool: creditImmatureRewards lets the operator's threshold decide before maturity.
+    [Theory]
+    [InlineData("bitcoin", true, 6, "immature", 5, false)]
+    [InlineData("bitcoin", true, 6, "immature", 6, true)]
+    [InlineData("bitcoin", true, 6, "immature", 99, true)]
+    [InlineData("bitcoin", true, 6, "generate", 150, true)]
+    [InlineData("litecoin", true, 15, "immature", 14, false)]
+    [InlineData("litecoin", true, 15, "immature", 15, true)]
+    [InlineData("dogecoin", true, 30, "immature", 30, true)]
+    [InlineData("bitcoin", false, 6, "immature", 6, false)]
+    [InlineData("bitcoin", false, 6, "immature", 99, false)]
+    [InlineData("bitcoin", false, 6, "generate", 101, true)]
+    public async Task CustodialConfirmation_CreditImmatureRewards_UsesOperatorThresholdAlone(
+        string coin, bool creditImmature, int threshold, string category, int confirmations, bool confirmed)
+    {
+        var fixture = await CreateFixtureAsync(coinTemplate: coin, minimumConfirmations: threshold,
+            creditImmatureRewards: creditImmature);
+        var block = PendingBlock("coinbase-txid");
+        block.Reward = 75m;
+        fixture.Handler.TransactionResponse = SuccessTransaction(category, 75m, confirmations);
+        for(var cycle = 0; cycle < 2; cycle++)
+        {
+            Assert.Single(await fixture.Handler.ClassifyBlocksAsync(fixture.Pool,
+                new[] { block }, CancellationToken.None));
+            Assert.Equal(confirmed ? BlockStatus.Confirmed : BlockStatus.Pending, block.Status);
+            Assert.Equal(confirmed, block.NotifyBlockUnlockedOnUpdate);
+            // The wallet reports no credit while immature: the recorded reward is kept.
+            Assert.Equal(75m, block.Reward);
+        }
+    }
+
+    private static RpcResponse<JToken>[] ImmatureTransaction(int confirmations,
+        params (string Address, decimal Amount)[] outputs) => new[]
+    {
+        new RpcResponse<JToken>(JObject.FromObject(new
+        {
+            amount = 0m, confirmations, generated = true, blockindex = 0,
+            blockhash = "doge-block", txid = "coinbase-txid",
+            details = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Select(outputs,
+                o => new { address = o.Address, category = "immature", amount = o.Amount })),
+        })),
+    };
+
+    // A pending block carries no reward: it is read from the outputs paid to the pool address.
+    [Theory]
+    [InlineData("pool-address", 49.5, null, 0, true, 49.5)]
+    [InlineData("pool-address", 49.5, "fee-address", 0.5, true, 49.5)]
+    [InlineData("fee-address", 0.5, null, 0, false, 0)]
+    [InlineData("other-address", 49.5, "fee-address", 0.5, false, 0)]
+    [InlineData(null, 49.5, null, 0, false, 0)]
+    public async Task CustodialConfirmation_CreditImmatureRewards_TakesTheRewardPaidToThePoolAddress(
+        string first, double firstAmount, string second, double secondAmount, bool confirmed, double reward)
+    {
+        var fixture = await CreateFixtureAsync(coinTemplate: "bitcoin", minimumConfirmations: 6,
+            creditImmatureRewards: true);
+        fixture.Config.Address = "pool-address";
+        var block = PendingBlock("coinbase-txid");
+        block.Reward = 0m;
+        fixture.Handler.TransactionResponse = second == null
+            ? ImmatureTransaction(20, (first, (decimal) firstAmount))
+            : ImmatureTransaction(20, (first, (decimal) firstAmount), (second, (decimal) secondAmount));
+        await fixture.Handler.ClassifyBlocksAsync(fixture.Pool, new[] { block }, CancellationToken.None);
+        Assert.Equal(confirmed ? BlockStatus.Confirmed : BlockStatus.Pending, block.Status);
+        Assert.Equal((decimal) reward, block.Reward);
+    }
+
+    [Fact]
+    public async Task CustodialConfirmation_CreditImmatureRewards_NeedsAPoolAddress()
+    {
+        var fixture = await CreateFixtureAsync(coinTemplate: "bitcoin", minimumConfirmations: 6,
+            creditImmatureRewards: true);
+        var block = PendingBlock("coinbase-txid");
+        block.Reward = 0m;
+        fixture.Handler.TransactionResponse = ImmatureTransaction(20, (null, 49.5m));
+        await fixture.Handler.ClassifyBlocksAsync(fixture.Pool, new[] { block }, CancellationToken.None);
+        Assert.Equal(BlockStatus.Pending, block.Status);
+        Assert.Equal(0m, block.Reward);
+    }
+
+    [Theory]
+    [InlineData("chain-inactive")]
+    [InlineData("chain-shallow")]
+    public async Task CustodialConfirmation_CreditImmatureRewards_StillNeedsTheActiveChain(string fault)
+    {
+        var fixture = await CreateFixtureAsync(coinTemplate: "bitcoin", minimumConfirmations: 6,
+            creditImmatureRewards: true);
+        var block = PendingBlock("coinbase-txid");
+        block.Reward = 75m;
+        fixture.Handler.TransactionResponse = SuccessTransaction("immature", 75m, 20);
+        fixture.Handler.BlockResponse = new RpcResponse<DaemonBlock>(new DaemonBlock
+        {
+            Hash = "doge-block", Height = 100,
+            Confirmations = fault == "chain-inactive" ? -1 : 5,
+            Transactions = new[] { "coinbase-txid" },
+        });
+        await fixture.Handler.ClassifyBlocksAsync(fixture.Pool, new[] { block }, CancellationToken.None);
+        Assert.Equal(BlockStatus.Pending, block.Status);
     }
 
     [Theory]

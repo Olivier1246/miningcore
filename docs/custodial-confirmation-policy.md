@@ -77,6 +77,26 @@ verification still prevents settlement. Missing wallet evidence and unknown cate
 cannot prove an orphan. An orphan category or wallet miss requires independent
 inactive-block evidence; active or unavailable observations stay pending.
 
+## XtraPool: crediting before coinbase maturity (`creditImmatureRewards`)
+
+Added in the XtraPool copy (version `xtrapool-2`), off by default. With
+`"creditImmatureRewards": true` next to `"minimumConfirmations": N` in a pool of a
+shared-classification family, a block is credited once the wallet reports N
+confirmations for its coinbase, even while the wallet category is still `immature`.
+Everything else is unchanged: the wallet evidence checks, and the independent
+`getblock` verification of the active hash, height, depth and coinbase.
+
+- The reward credited is the sum of the coinbase outputs paid to the pool's own
+  `address`, since the wallet reports no top-level credit before maturity. Without
+  such an output the block stays pending (`immature-reward-unverified`).
+- Miners are then paid from whatever the pool wallet can already spend. With too
+  little, the wallet refuses the payout, balances are kept and the next cycle retries.
+- **The operator carries the reorganisation risk**: a block orphaned after it was
+  credited has already been paid for.
+
+Tests: `CustodialConfirmation_CreditImmatureRewards_*` in
+`BitcoinCustodialConfirmationTests.cs`.
+
 ## Delayed evidence and operator alerts
 
 All custodial stalls use a separate `{Type}:custodial-evidence` episode keyed by pool
