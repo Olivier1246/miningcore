@@ -132,6 +132,10 @@ build_randomx_family() {
   local build_target=${5:-}
   local source_patch=${6:-}
   local source_manifest=${7:-}
+  # The CPU detector patch below fits the four forks of RandomX v1. A fork
+  # whose src/cpu.cpp differs names its own patch and manifest.
+  local cpu_patch=${8:-patches/randomx-cpu-os-state.patch}
+  local cpu_manifest=${9:-patches/randomx-cpu-os-state.sha256}
 
   if [[ -n "$source_patch" && -z "$source_manifest" ]]; then
     echo "Pinned source patch '$source_patch' requires a SHA-256 manifest" >&2
@@ -153,9 +157,9 @@ build_randomx_family() {
     # All four pinned forks share this CPU detector. Validate its source before
     # requiring CPU AVX/XSAVE, OSXSAVE and XCR0 XMM/YMM state for AVX2 dispatch.
     bash "$ScriptDir/../../scripts/release/verify-pinned-source-files.sh" \
-      . "$ScriptDir/patches/randomx-cpu-os-state.sha256"
-    git apply --check "$ScriptDir/patches/randomx-cpu-os-state.patch"
-    git apply "$ScriptDir/patches/randomx-cpu-os-state.patch"
+      . "$ScriptDir/$cpu_manifest"
+    git apply --check "$ScriptDir/$cpu_patch"
+    git apply "$ScriptDir/$cpu_patch"
     cmake -S . -B build \
       -DARCH=default \
       "-DCMAKE_C_FLAGS=-Wa,--noexecstack $CPU_FLAGS" \
@@ -192,3 +196,12 @@ build_external_native_library librandomxscash librandomxscash.so \
   0b3e0ded68b95491516fe974e3db784ca2742ca7 RandomXSCash librandomxscash randomx \
   patches/randomxscash-cmake-policy-floor.patch \
   patches/randomxscash-cmake-policy-floor.sha256
+# Zecnero: RandomX v2.0.1 under the Zecnero Argon2 salt (rx/zecnero2), the
+# revision randomx-rs-zecnero pins for zecnerod 1.0.0.
+build_external_native_library librandomxzecnero librandomxzecnero.so \
+  build_randomx_family https://gitlab.com/zecnero/randomx-zecnero.git \
+  2d9d3524229d14d90dae20edba3b11cf6469a882 RandomXZecnero librandomxzecnero randomx \
+  patches/randomxzecnero-cmake-policy-floor.patch \
+  patches/randomxzecnero-cmake-policy-floor.sha256 \
+  patches/randomxzecnero-cpu-os-state.patch \
+  patches/randomxzecnero-cpu-os-state.sha256

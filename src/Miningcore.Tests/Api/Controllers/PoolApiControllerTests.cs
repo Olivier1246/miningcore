@@ -151,6 +151,13 @@ public class PoolApiControllerTests
                 [nameof(ZanoPoolPaymentProcessingConfigExtra.MaxFee)] =
                     10000000000UL,
             }),
+        Contract(CoinFamily.Zecnero,
+            typeof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra),
+            new Dictionary<string, object>
+            {
+                [nameof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra.
+                    MinimumConfirmations)] = 30,
+            }),
     };
 
     [Fact]

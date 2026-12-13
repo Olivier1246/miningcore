@@ -65,6 +65,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/Beam/gpu-beamhash3.json" />
+    <EmbeddedResource Include="Fixtures/Zecnero/regtest-template.json" />
     <!-- Binary fixture names contain .bin, which Windows recognizes as a culture. -->
     <EmbeddedResource Include="Fixtures/Pearl/*" WithCulture="false" />
     <None Include="../../README.md" Link="README.md">

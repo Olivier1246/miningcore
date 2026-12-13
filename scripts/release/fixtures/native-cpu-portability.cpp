@@ -100,6 +100,9 @@ int main(int argc, char** argv)
     // RandomX vectors that do not apply to them.
     randomx(directory, "libpanthera.so", nullptr);
     randomx(directory, "librandomxscash.so", nullptr);
+    // RandomX v1 under the Zecnero salt: the vector zecnerod and
+    // zecnero-bridge hash at startup (their check_salt).
+    randomx(directory, "librandomxzecnero.so", "a4c457755a563a04935ec009f7e207935a25a8474d7ae50e03ecab7768a02daf");
 
     std::puts("Testing CryptoNote integrated address");
     auto lib = open_library(directory, "libcryptonote.so");

@@ -7467,5 +7467,13 @@
         "explorerBlockLink": "https://explorer.bitrae.net/block/$hash$",
         "explorerTxLink": "https://explorer.bitrae.net/tx/{0}",
         "explorerAccountLink": "https://explorer.bitrae.net/address/{0}"
+    },
+    "zecnero": {
+        "name": "Zecnero",
+        "canonicalName": "Zecnero",
+        "symbol": "ZMR",
+        "family": "zecnero",
+        "website": "https://zecnero.org/",
+        "github": "https://gitlab.com/zecnero/zecnerod"
     }
 }

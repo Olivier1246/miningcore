@@ -373,6 +373,18 @@ public partial class XelisCoinTemplate
     #endregion
 }
 
+public partial class ZecneroCoinTemplate
+{
+    #region Overrides of CoinTemplate
+
+    public override string GetAlgorithmName()
+    {
+        return "RandomX-Zecnero v2";
+    }
+
+    #endregion
+}
+
 public partial class ZanoCoinTemplate
 {
     #region Overrides of CoinTemplate

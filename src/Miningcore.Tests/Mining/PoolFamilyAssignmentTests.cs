@@ -459,7 +459,9 @@ public class PoolFamilyAssignmentTests : TestBase
     {
         var expected = typeof(PoolBase).Assembly.GetTypes().Where(t => !t.IsAbstract && t.IsSubclassOf(typeof(PoolBase)) &&
             t.GetCustomAttribute<CoinFamilyAttribute>(inherit: false) != null &&
-            t.Name is not ("BitcoinBlake2bPool" or "MergedMiningBitcoinPool"))
+            // ZecneroPool is CryptonotePool's dialect over ZecneroJobManager; its work, share and
+            // payout rules are covered by Blockchain/Zecnero tests, not by this generic fixture.
+            t.Name is not ("BitcoinBlake2bPool" or "MergedMiningBitcoinPool" or "ZecneroPool"))
             .Select(t => t.Name[..^4]).OrderBy(x => x);
         // Pearl's object protocol is exercised by its dedicated concrete-pool fixture.
         var pearl = Blockchain.Pearl.PearlPoolTests.CoveredPool.Name[..^4];

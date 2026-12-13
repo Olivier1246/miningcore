@@ -19,6 +19,7 @@ libprogpowz.so
 librandomarq.so
 librandomx.so
 librandomxscash.so
+librandomxzecnero.so
 libsccpow.so
 libubqhash.so
 libverushash.so
