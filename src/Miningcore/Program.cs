@@ -2362,6 +2362,9 @@ public class Program : ProcessStatusBackgroundService
         // Configure RandomXSCash
         RandomXSCash.messageBus = messageBus;
 
+        // Configure RandomXZecnero
+        RandomXZecnero.messageBus = messageBus;
+
         // Configure NexaPow
         Miningcore.Crypto.Hashing.Algorithms.NexaPow.messageBus = messageBus;
 
