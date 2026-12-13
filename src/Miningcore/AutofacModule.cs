@@ -17,6 +17,7 @@ using Miningcore.Blockchain.Kaspa;
 using Miningcore.Blockchain.Nexa;
 using Miningcore.Blockchain.Progpow;
 using Miningcore.Blockchain.Satoshicash;
+using Miningcore.Blockchain.Zecnero;
 using Miningcore.Blockchain.Warthog;
 using Miningcore.Blockchain.Xelis;
 using Miningcore.Blockchain.Zano;
@@ -296,6 +297,11 @@ public class AutofacModule : Module
         // Zano
 
         builder.RegisterType<ZanoJobManager>();
+
+        //////////////////////
+        // Zecnero
+
+        builder.RegisterType<ZecneroJobManager>();
 
         base.Load(builder);
     }

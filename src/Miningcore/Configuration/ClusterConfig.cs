@@ -72,6 +72,9 @@ public enum CoinFamily
 
     [EnumMember(Value = "pearl")]
     Pearl,
+
+    [EnumMember(Value = "zecnero")]
+    Zecnero,
 }
 
 public abstract partial class CoinTemplate
@@ -192,6 +195,7 @@ public abstract partial class CoinTemplate
         {CoinFamily.Warthog, typeof(WarthogCoinTemplate)},
         {CoinFamily.Xelis, typeof(XelisCoinTemplate)},
         {CoinFamily.Zano, typeof(ZanoCoinTemplate)},
+        {CoinFamily.Zecnero, typeof(ZecneroCoinTemplate)},
     };
 }
 
@@ -875,6 +879,10 @@ public partial class ProgpowCoinTemplate : BitcoinTemplate
 }
 
 public partial class WarthogCoinTemplate : CoinTemplate
+{
+}
+
+public partial class ZecneroCoinTemplate : CoinTemplate
 {
 }
 
