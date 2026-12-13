@@ -2694,7 +2694,8 @@ public partial class BitcoinPayoutHandlerTests : TestBase
         bool minersPayTxFees = false,
         string walletPassword = null,
         int? minimumConfirmations = null,
-        bool useFamilyFallback = false)
+        bool useFamilyFallback = false,
+        bool creditImmatureRewards = false)
     {
         var connectionFactory = Substitute.For<IConnectionFactory>();
         var mapper = container.Resolve<IMapper>();
@@ -2753,6 +2754,11 @@ public partial class BitcoinPayoutHandlerTests : TestBase
         {
             config.Extra ??= new Dictionary<string, object>();
             config.Extra["minimumConfirmations"] = minimumConfirmations.Value;
+        }
+        if(creditImmatureRewards)
+        {
+            config.Extra ??= new Dictionary<string, object>();
+            config.Extra["creditImmatureRewards"] = true;
         }
         if(useFamilyFallback)
             config.Template = new BitcoinTemplate { Symbol = "BTC", Family = CoinFamily.Bitcoin };

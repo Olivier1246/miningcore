@@ -78,6 +78,7 @@ public class BitcoinPayoutHandler : PayoutHandlerBase,
     private int payoutDecimalPlaces = 4;
     private CoinTemplate coin;
     private int minConfirmations;
+    private bool creditImmatureRewards;
     private static readonly TimeSpan UncertainBlockLifetime = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan PayoutVerificationRetryDelay = TimeSpan.FromSeconds(1);
     private const int MinimumDefinitiveMisses = 3;
@@ -142,6 +143,9 @@ public class BitcoinPayoutHandler : PayoutHandlerBase,
             ? BitcoinConfirmationPolicy.Resolve(pc)
             : extraPoolConfig?.MinimumConfirmations ??
                 (coin as BitcoinTemplate)?.CoinbaseMinConfimations ?? BitcoinConstants.CoinbaseMinConfimations;
+        // XtraPool: opt-in, and only for the families classified here.
+        creditImmatureRewards = extraPoolConfig?.CreditImmatureRewards == true &&
+            BitcoinConfirmationPolicy.UsesSharedClassification(coin);
         if(coin is BitcoinTemplate bitcoinTemplate)
         {
             payoutDecimalPlaces = bitcoinTemplate.PayoutDecimalPlaces ?? 4;
@@ -602,10 +606,30 @@ public class BitcoinPayoutHandler : PayoutHandlerBase,
         block.NotifyBlockConfirmationProgressOnUpdate = progress != block.ConfirmationProgress;
         block.ConfirmationProgress = progress;
 
-        if(category != "generate" || transaction.Confirmations < minConfirmations)
+        // XtraPool: with creditImmatureRewards the operator's threshold alone decides,
+        // and the reward recorded when the block was found is the amount credited
+        // (the wallet reports no top-level credit until maturity).
+        var early = category == "immature" && creditImmatureRewards;
+        if((category != "generate" && !early) || transaction.Confirmations < minConfirmations)
         {
             ClearUnavailableActiveBlockGrace(block);
             return;
+        }
+        // No reward is recorded while a block is pending, and the wallet reports no
+        // top-level credit until maturity: take what the coinbase pays to the pool's own
+        // address, the only outputs whose ownership the configuration establishes.
+        var earlyReward = block.Reward;
+        if(early && earlyReward <= 0)
+        {
+            earlyReward = transaction.Details
+                .Where(detail => !string.IsNullOrEmpty(poolConfig.Address) &&
+                    string.Equals(detail.Address, poolConfig.Address, StringComparison.Ordinal))
+                .Sum(detail => detail.Amount);
+            if(earlyReward <= 0)
+            {
+                DeferCustodialEvidence(block, "immature-reward-unverified");
+                return;
+            }
         }
 
         // Independently bind the wallet reward to the active block's coinbase.
@@ -625,11 +649,13 @@ public class BitcoinPayoutHandler : PayoutHandlerBase,
         }
 
         ClearUnavailableActiveBlockGrace(block);
+        if(early)
+            block.Reward = earlyReward;
         block.Status = BlockStatus.Confirmed;
         block.ConfirmationProgress = 1;
         block.NotifyBlockConfirmationProgressOnUpdate = false;
         block.NotifyBlockUnlockedOnUpdate = true;
-        logger.Info(() => $"[{LogCategory}] Block {block.BlockHeight} worth {FormatAmount(block.Reward)} is eligible for custodial settlement; awaiting database commit");
+        logger.Info(() => $"[{LogCategory}] Block {block.BlockHeight} worth {FormatAmount(block.Reward)} is eligible for custodial settlement{(early ? " before coinbase maturity (creditImmatureRewards)" : "")}; awaiting database commit");
     }
 
     private string CustodialEvidenceFailure(Block block, Transaction transaction,
