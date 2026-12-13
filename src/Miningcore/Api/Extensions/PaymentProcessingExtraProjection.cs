@@ -261,6 +261,8 @@ internal static class PaymentProcessingExtraProjection
                         KeepTransactionFees),
                     static (result, name, value, wireValue) =>
                         result.SetKeepTransactionFees(name, value, wireValue))),
+            // Until the payout handler lands: no family-specific settings.
+            [CoinFamily.Zecnero] = Contract(),
             [CoinFamily.Zano] =
                 Contract<ZanoPoolPaymentProcessingConfigExtra>(
                 Field<decimal?>(nameof(ZanoPoolPaymentProcessingConfigExtra.

@@ -51,6 +51,8 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
     private string currentSeedHash;
     private string randomXRealm;
     private bool isRegtest;
+    private string blockAcceptedOn;
+    private readonly SemaphoreSlim blockSubmission = new(1, 1);
 
     protected async Task<bool> UpdateJob(CancellationToken ct, string via = null)
     {
@@ -293,9 +295,36 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
         // if block candidate, submit & check if accepted by network
         if(share.IsBlockCandidate)
         {
-            logger.Info(() => $"Submitting block {share.BlockHeight} [{share.BlockHash[..6]}]");
+            // One block per tip, one at a time: a second winning share on the
+            // same tip is a competing block at the same height, which the
+            // node would not take over the first. It stays an ordinary share.
+            await blockSubmission.WaitAsync(ct);
 
-            share.IsBlockCandidate = await SubmitBlockAsync(share, blockHex);
+            try
+            {
+                if(blockAcceptedOn == job.PrevHash)
+                {
+                    logger.Info(() => $"A block on this tip already went to the node, not submitting another at height {share.BlockHeight}");
+
+                    share.IsBlockCandidate = false;
+                    share.BlockHash = null;
+                }
+
+                else
+                {
+                    logger.Info(() => $"Submitting block {share.BlockHeight} [{share.BlockHash[..6]}]");
+
+                    share.IsBlockCandidate = await SubmitBlockAsync(share, blockHex);
+
+                    if(share.IsBlockCandidate)
+                        blockAcceptedOn = job.PrevHash;
+                }
+            }
+
+            finally
+            {
+                blockSubmission.Release();
+            }
 
             if(share.IsBlockCandidate)
             {
