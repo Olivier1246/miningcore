@@ -46,6 +46,7 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
     private byte[] instanceId;
     private DaemonEndpointConfig[] daemonEndpoints;
     private RpcClient rpc;
+    private ZecneroWalletClient wallet;
     private ZecneroPoolConfigExtra extraPoolConfig;
     private ZecneroCoinTemplate coin;
     private string currentSeedHash;
@@ -236,6 +237,11 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
             .Where(x => string.IsNullOrEmpty(x.Category))
             .ToArray();
 
+        var walletEndpoint = pc.Daemons.FirstOrDefault(x => x.Category?.ToLower() == ZecneroConstants.WalletDaemonCategory);
+
+        if(walletEndpoint != null)
+            wallet = new ZecneroWalletClient(walletEndpoint);
+
         ConfigureDaemons();
     }
 
@@ -253,8 +259,52 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
         if(response.Error != null || response.Response == null)
             return false;
 
-        return response.Response.Value<bool?>("isvalid") == true &&
-            response.Response.Value<string>("address_type") == "unified";
+        if(response.Response.Value<bool?>("isvalid") != true ||
+           response.Response.Value<string>("address_type") != "unified")
+            return false;
+
+        // The wallet is the one that pays: it also refuses a unified address
+        // it could not pay (no Orchard receiver). When it does not answer,
+        // the node's word stands, so that miners are not turned away.
+        if(wallet == null)
+            return true;
+
+        try
+        {
+            var check = await wallet.CallAsync(ZecneroWalletCommands.ValidateAddress, new { address }, ct);
+
+            return !check.IsSuccess || check.Result.Value<bool?>("can_withdraw_to") == true;
+        }
+
+        catch(ZecneroWalletUnknownOutcomeException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Whether the pool address is one of the wallet's own: null when the
+    /// wallet service is not configured or does not answer.
+    /// </summary>
+    private async Task<bool?> PoolAddressIsWalletsAsync(CancellationToken ct)
+    {
+        if(wallet == null)
+            return null;
+
+        try
+        {
+            var check = await wallet.CallAsync(ZecneroWalletCommands.ValidateAddress, new { address = poolConfig.Address }, ct);
+
+            if(!check.IsSuccess)
+                return null;
+
+            return check.Result["own_index"] is { Type: JTokenType.Integer };
+        }
+
+        catch(ZecneroWalletUnknownOutcomeException)
+        {
+            return null;
+        }
     }
 
     public async ValueTask<Share> SubmitShareAsync(StratumConnection worker,
@@ -464,6 +514,16 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
         // an address payments can reach.
         if(!await ValidateAddressAsync(poolConfig.Address, ct))
             throw new TrustedPoolStartupException("The pool address is not a unified address of this network", poolConfig.Id);
+
+        switch(await PoolAddressIsWalletsAsync(ct))
+        {
+            case false:
+                throw new TrustedPoolStartupException("The wallet service does not own the configured pool address", poolConfig.Id);
+
+            case null when wallet != null:
+                logger.Warn(() => "The wallet service did not confirm that it owns the pool address");
+                break;
+        }
 
         BlockchainStats.RewardType = "POW";
 

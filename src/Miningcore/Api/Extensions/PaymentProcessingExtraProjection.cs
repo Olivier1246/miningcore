@@ -261,8 +261,12 @@ internal static class PaymentProcessingExtraProjection
                         KeepTransactionFees),
                     static (result, name, value, wireValue) =>
                         result.SetKeepTransactionFees(name, value, wireValue))),
-            // Until the payout handler lands: no family-specific settings.
-            [CoinFamily.Zecnero] = Contract(),
+            [CoinFamily.Zecnero] =
+                Contract<Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra>(
+                Field<int?>(nameof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra.
+                        MinimumConfirmations),
+                    static (result, name, value, wireValue) =>
+                        result.SetMinimumConfirmations(name, value, wireValue))),
             [CoinFamily.Zano] =
                 Contract<ZanoPoolPaymentProcessingConfigExtra>(
                 Field<decimal?>(nameof(ZanoPoolPaymentProcessingConfigExtra.

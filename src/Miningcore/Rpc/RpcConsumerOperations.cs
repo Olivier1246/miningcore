@@ -210,6 +210,7 @@ internal static class RpcConsumerOperations
         "SatoshicashPool.OnRequestAsync",
         "SatoshicashPool.OnSubmitAsync",
         "SatoshicashPool.SetupJobManager",
+        "ZecneroPayoutHandler.ClassifyBlocksAsync",
         "ZecneroJobManager.PostStartInitAsync",
         "ZecneroJobManager.SubmitBlockAsync",
         "ZecneroJobManager.UpdateJob",

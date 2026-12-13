@@ -52,6 +52,9 @@ public static class ZecneroConstants
 
     /// <summary>Blocks before a coinbase output can be spent.</summary>
     public const int CoinbaseMaturity = 100;
+
+    /// <summary>Category of the daemon entry that points to zecnero-wallet serve.</summary>
+    public const string WalletDaemonCategory = "wallet";
 }
 
 public static class ZecneroCommands
@@ -62,6 +65,8 @@ public static class ZecneroCommands
     public const string GetBlockHash = "getblockhash";
     public const string GetBlock = "getblock";
     public const string GetPeerInfo = "getpeerinfo";
+    public const string GetBlockCount = "getblockcount";
+    public const string GetBlockSubsidy = "getblocksubsidy";
     public const string GetNetworkSolPs = "getnetworksolps";
     public const string ValidateAddress = "z_validateaddress";
 }
