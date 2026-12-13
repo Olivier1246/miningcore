@@ -139,7 +139,7 @@ public class ZecneroWalletClient
     }
 }
 
-public static class ZecneroWalletCommands
+public static class ZecneroWalletMethods
 {
     public const string GetInfo = "getinfo";
     public const string Balance = "balance";

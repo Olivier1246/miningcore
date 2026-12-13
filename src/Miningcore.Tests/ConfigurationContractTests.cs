@@ -315,6 +315,9 @@ public class ConfigurationContractTests
                     new[] { typeof(ZanoPoolConfigExtra) },
                     new[] { typeof(ZanoDaemonEndpointConfigExtra) },
                     new[] { typeof(ZanoPoolPaymentProcessingConfigExtra) }),
+                [CoinFamily.Zecnero] = Contract(
+                    new[] { typeof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPoolConfigExtra) },
+                    paymentTypes: new[] { typeof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra) }),
             });
 
     public static IEnumerable<object[]> DateLookingConfigurationStrings()

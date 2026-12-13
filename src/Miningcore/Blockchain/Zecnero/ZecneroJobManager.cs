@@ -271,7 +271,7 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
 
         try
         {
-            var check = await wallet.CallAsync(ZecneroWalletCommands.ValidateAddress, new { address }, ct);
+            var check = await wallet.CallAsync(ZecneroWalletMethods.ValidateAddress, new { address }, ct);
 
             return !check.IsSuccess || check.Result.Value<bool?>("can_withdraw_to") == true;
         }
@@ -293,7 +293,7 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
 
         try
         {
-            var check = await wallet.CallAsync(ZecneroWalletCommands.ValidateAddress, new { address = poolConfig.Address }, ct);
+            var check = await wallet.CallAsync(ZecneroWalletMethods.ValidateAddress, new { address = poolConfig.Address }, ct);
 
             if(!check.IsSuccess)
                 return null;

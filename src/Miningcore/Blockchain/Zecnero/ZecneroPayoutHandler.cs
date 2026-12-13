@@ -58,8 +58,6 @@ public class ZecneroPayoutHandler : PayoutHandlerBase,
     }
 
     public const int DefaultMinimumConfirmations = 30;
-    /// <summary>The wallet takes at most 50 payments in one transaction.</summary>
-    public const int MaximumPaymentsPerTransaction = 50;
 
     /// <summary>JSON-RPC error of zecnerod for a block that is not in its best chain.</summary>
     private const int BlockNotInBestChain = -5;
@@ -254,219 +252,27 @@ public class ZecneroPayoutHandler : PayoutHandlerBase,
 
     private async Task PayoutTrackedAsync(Balance[] balances, CancellationToken ct)
     {
-        // The wallet only sends when it has scanned to the node's tip.
-        ZecneroWalletResponse info;
+        var cycle = new ZecneroPayoutCycle(poolConfig.Id, ledger, wallet.CallAsync, PersistFinalAsync,
+            () => clock.Now,
+            message => logger.Info(() => $"[{LogCategory}] {message}"),
+            message => logger.Warn(() => $"[{LogCategory}] {message}"));
 
-        try
-        {
-            info = await wallet.CallAsync(ZecneroWalletCommands.GetInfo, null, ct);
-        }
-
-        catch(ZecneroWalletUnknownOutcomeException ex)
-        {
-            logger.Warn(() => $"[{LogCategory}] Payout deferred: {ex.Message}");
-            return;
-        }
-
-        if(!info.IsSuccess || info.Result.Value<bool?>("caught_up") != true)
-        {
-            logger.Warn(() => $"[{LogCategory}] Payout deferred: the wallet service is not synced ({info.ErrorKind ?? "catching up"})");
-            return;
-        }
-
-        var batches = ledger.Load();
-
-        // The balances handed in were read before this cycle settles anything.
-        // An address with a batch in flight at this point is left alone for
-        // the whole cycle, whatever its batch becomes: paying it again from a
-        // balance read before its debit would pay it twice.
-        var busy = batches.SelectMany(x => x.Payments).Select(x => x.Address).ToHashSet(StringComparer.Ordinal);
-
-        await SettleAsync(batches, ct);
-        await ShieldAsync(ct);
-        await SendAsync(batches, balances, busy, ct);
-    }
-
-    /// <summary>
-    /// Follows the batches in flight: debits those whose transaction is
-    /// final, forgets those that can never be mined, asks again for those
-    /// whose answer never arrived.
-    /// </summary>
-    private async Task SettleAsync(List<ZecneroLedgerBatch> batches, CancellationToken ct)
-    {
-        foreach(var batch in batches.ToArray())
-        {
-            if(string.IsNullOrEmpty(batch.TxId))
-            {
-                // Same id, same payments: the wallet returns the transaction
-                // it already built, or builds the one it never got to.
-                if(!await SubmitAsync(batches, batch, ct))
-                    continue;
-            }
-
-            ZecneroWalletResponse status;
-
-            try
-            {
-                status = await wallet.CallAsync(ZecneroWalletCommands.TxStatus, new { txid = batch.TxId }, ct);
-            }
-
-            catch(ZecneroWalletUnknownOutcomeException ex)
-            {
-                logger.Warn(() => $"[{LogCategory}] Could not read the status of payment {batch.TxId}: {ex.Message}");
-                continue;
-            }
-
-            if(!status.IsSuccess)
-            {
-                logger.Warn(() => $"[{LogCategory}] Could not read the status of payment {batch.TxId}: {status.ErrorKind}");
-                continue;
-            }
-
-            var state = status.Result.Value<string>("status");
-
-            switch(state)
-            {
-                case "mined" when status.Result.Value<bool?>("final") == true:
-                {
-                    var paid = batch.Payments
-                        .Select(x => new Balance { PoolId = poolConfig.Id, Address = x.Address, Amount = x.Amount / ZecneroConstants.SmallestUnit })
-                        .ToArray();
-
-                    await PersistPaymentsAsync(paid, batch.TxId);
-
-                    batches.Remove(batch);
-                    ledger.Save(batches);
-
-                    logger.Info(() => $"[{LogCategory}] Payment {batch.TxId} is final: {FormatAmount(paid.Sum(x => x.Amount))} to {paid.Length} address(es)");
-                    NotifyPayoutSuccess(poolConfig.Id, paid, new[] { batch.TxId }, null);
-                    break;
-                }
-
-                case "rejected":
-                case "expired":
-                    // Nothing was debited: the balances are paid again in a
-                    // later batch, under a new request id.
-                    batches.Remove(batch);
-                    ledger.Save(batches);
-
-                    logger.Warn(() => $"[{LogCategory}] Payment {batch.TxId} is {state}: its {batch.Payments.Length} balance(s) stay due");
-                    break;
-
-                default:
-                    logger.Info(() => $"[{LogCategory}] Payment {batch.TxId} is {state}, waiting for it to be final");
-                    break;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Moves matured mined coins into the wallet's Orchard address, where
-    /// payments are made from. Nothing to shield is not an error.
-    /// </summary>
-    private async Task ShieldAsync(CancellationToken ct)
-    {
-        var requestId = $"shield-{poolConfig.Id}-{clock.Now:yyyyMMddHHmmss}";
-
-        try
-        {
-            var response = await wallet.CallAsync(ZecneroWalletCommands.Shield, new { request_id = requestId }, ct);
-
-            if(response.IsSuccess)
-                logger.Info(() => $"[{LogCategory}] Shielding mined coins: transaction {response.Result.Value<string>("txid")}");
-            else if(response.ErrorKind != "InsufficientFunds")
-                logger.Warn(() => $"[{LogCategory}] Mined coins were not shielded: {response.ErrorKind}");
-        }
-
-        catch(ZecneroWalletUnknownOutcomeException ex)
-        {
-            // A shield only moves the pool's own coins to itself: whatever
-            // happened, the next cycle shields what is left.
-            logger.Warn(() => $"[{LogCategory}] Mined coins may not have been shielded: {ex.Message}");
-        }
-    }
-
-    private async Task SendAsync(List<ZecneroLedgerBatch> batches, Balance[] balances, HashSet<string> busy, CancellationToken ct)
-    {
         var due = balances
-            .Where(x => !busy.Contains(x.Address))
             .Select(x => new ZecneroLedgerPayment { Address = x.Address, Amount = (long) Math.Floor(x.Amount * ZecneroConstants.SmallestUnit) })
-            .Where(x => x.Amount > 0)
             .ToArray();
 
-        if(due.Length == 0)
-            return;
-
-        logger.Info(() => $"[{LogCategory}] Paying {FormatAmount(due.Sum(x => x.Amount) / ZecneroConstants.SmallestUnit)} to {due.Length} address(es)");
-
-        foreach(var page in due.Chunk(MaximumPaymentsPerTransaction))
-        {
-            var batch = new ZecneroLedgerBatch
-            {
-                RequestId = $"pay-{poolConfig.Id}-{Guid.NewGuid():N}",
-                Payments = page,
-                Created = clock.Now,
-            };
-
-            // On disk before the wallet hears of it.
-            batches.Add(batch);
-            ledger.Save(batches);
-
-            if(!await SubmitAsync(batches, batch, ct))
-                break;
-        }
+        await cycle.RunAsync(due, ct);
     }
 
-    /// <summary>
-    /// Asks the wallet for a batch's transaction. False when the wallet
-    /// refused it (the batch is forgotten, nothing was sent) or did not
-    /// answer (the batch stays, to be asked again under the same id).
-    /// </summary>
-    private async Task<bool> SubmitAsync(List<ZecneroLedgerBatch> batches, ZecneroLedgerBatch batch, CancellationToken ct)
+    /// <summary>Debits the balances of a batch whose transaction is final, and records the payments.</summary>
+    private async Task PersistFinalAsync(ZecneroLedgerBatch batch)
     {
-        ZecneroWalletResponse response;
+        var paid = batch.Payments
+            .Select(x => new Balance { PoolId = poolConfig.Id, Address = x.Address, Amount = x.Amount / ZecneroConstants.SmallestUnit })
+            .ToArray();
 
-        try
-        {
-            response = await wallet.CallAsync(ZecneroWalletCommands.Send, new
-            {
-                request_id = batch.RequestId,
-                payments = batch.Payments.Select(x => new { address = x.Address, amount = x.Amount }).ToArray(),
-            }, ct);
-        }
+        await PersistPaymentsAsync(paid, batch.TxId);
 
-        catch(ZecneroWalletUnknownOutcomeException ex)
-        {
-            logger.Warn(() => $"[{LogCategory}] No answer to payment request {batch.RequestId}; it will be asked again under the same id: {ex.Message}");
-            return false;
-        }
-
-        if(!response.IsSuccess)
-        {
-            batches.Remove(batch);
-            ledger.Save(batches);
-
-            if(response.ErrorKind is "InsufficientFunds" or "NotSynced")
-                logger.Warn(() => $"[{LogCategory}] Payment of {batch.Payments.Length} balance(s) deferred: {response.ErrorKind}");
-            else
-                logger.Error(() => $"[{LogCategory}] The wallet refused a payment of {batch.Payments.Length} balance(s): {response.ErrorKind}");
-
-            return false;
-        }
-
-        batch.TxId = response.Result.Value<string>("txid");
-
-        if(string.IsNullOrEmpty(batch.TxId))
-        {
-            logger.Error(() => $"[{LogCategory}] The wallet answered payment request {batch.RequestId} without a transaction id");
-            batch.TxId = null;
-            return false;
-        }
-
-        ledger.Save(batches);
-
-        logger.Info(() => $"[{LogCategory}] Payment request {batch.RequestId}: transaction {batch.TxId} for {batch.Payments.Length} address(es)");
-
-        return true;
+        NotifyPayoutSuccess(poolConfig.Id, paid, new[] { batch.TxId }, null);
     }
 }

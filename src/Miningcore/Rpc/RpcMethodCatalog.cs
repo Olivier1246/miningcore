@@ -36,6 +36,7 @@ internal static class RpcMethodCatalog
             typeof(Blockchain.Conceal.ConcealCommands), typeof(Blockchain.Conceal.ConcealWalletCommands),
             typeof(Blockchain.Xelis.XelisCommands), typeof(Blockchain.Xelis.XelisWalletCommands),
             typeof(Blockchain.Warthog.WarthogCommands),
+            typeof(Blockchain.Zecnero.ZecneroCommands),
             typeof(Blockchain.Beam.BeamExplorerCommands), typeof(Blockchain.Beam.BeamWalletCommands),
         };
         // Some vocabularies also contain fixed REST fragments/event names. These

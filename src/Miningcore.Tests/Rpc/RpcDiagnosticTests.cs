@@ -672,7 +672,8 @@ public class RpcDiagnosticTests
         Assert.Null(RpcDiagnostics.Method(null));
         Assert.Equal("other", RpcDiagnostics.Method(Secret + "_getWork"));
         Assert.Equal("other", RpcDiagnostics.Method("get_info" + UnsafeText));
-        Assert.Equal("other", RpcDiagnostics.Method("getblockhash"));
+        // A real daemon method no built-in vocabulary names (getblockhash is Zecnero's since that family).
+        Assert.Equal("other", RpcDiagnostics.Method("gettxoutsetinfo"));
     }
 
     [Fact]
