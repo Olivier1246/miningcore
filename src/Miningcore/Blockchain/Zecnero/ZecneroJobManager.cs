@@ -53,6 +53,8 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
     private string randomXRealm;
     private bool isRegtest;
     private string blockAcceptedOn;
+    private string currentTransactionSetId;
+    private DateTime currentJobSentAt;
     private readonly SemaphoreSlim blockSubmission = new(1, 1);
 
     protected async Task<bool> UpdateJob(CancellationToken ct, string via = null)
@@ -71,11 +73,18 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
             var blockTemplate = response.Response;
             var job = currentJob;
 
-            var isNewBlock = job == null || blockTemplate.PreviousBlockHash != job.PrevHash;
-            var isNewWork = isNewBlock || blockTemplate.DefaultRoots?.MerkleRoot != job.BlockTemplate.DefaultRoots.MerkleRoot;
+            // The node shuffles the transactions of every template: the merkle root and
+            // curtime change from one poll to the next while the work is the same.
+            var transactionSetId = ZecneroTemplateChange.TransactionSetId(blockTemplate.Transactions);
+            var decision = ZecneroTemplateChange.Decide(
+                job?.PrevHash, currentTransactionSetId, currentJobSentAt,
+                blockTemplate.PreviousBlockHash, transactionSetId, clock.Now,
+                ZecneroTemplateChange.MinInterval(extraPoolConfig?.TemplateUpdateMinInterval));
 
-            if(!isNewWork)
+            if(decision == ZecneroTemplateDecision.Keep)
                 return false;
+
+            var isNewBlock = decision == ZecneroTemplateDecision.NewBlock;
 
             // A template that does not agree with itself, or that asks for
             // another algorithm, throws here: the work in place stays.
@@ -83,6 +92,8 @@ public class ZecneroJobManager : JobManagerBase<ZecneroJob>
 
             UpdateHashParams(blockTemplate);
             currentJob = newJob;
+            currentTransactionSetId = transactionSetId;
+            currentJobSentAt = clock.Now;
 
             if(isNewBlock)
             {
