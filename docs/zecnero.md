@@ -32,7 +32,8 @@ same restriction, and its token is a secret.
 ```
 
 Pool settings: `randomXRealm` (defaults to the pool id), `randomXVMCount` (default 1; a
-light-mode RandomX machine holds 256 MiB per key).
+light-mode RandomX machine holds 256 MiB per key). `templateUpdateMinInterval` (seconds,
+default 20; see Mining).
 
 ## Mining
 
@@ -43,6 +44,12 @@ light-mode RandomX machine holds 256 MiB per key).
   `keepalived`). The login is a unified address (`nu1…`), optionally followed by
   `.worker`. It is checked with the node, and with the wallet service when one is
   configured.
+- New work is sent at once when the tip changes. On the same tip it is sent only when the
+  set of transactions of the template changed, and at most once every
+  `templateUpdateMinInterval` seconds (default 20; 0: as soon as the set changes). The node
+  returns the mempool transactions in a random order (ZIP-317 block production), so the
+  merkle root and `curtime` differ between two polls of the same work: they are not read
+  as a change. Work stays valid for as long as its tip does.
 - A share's commitment is recomputed; one block is submitted per tip.
 - Only `rx/zecnero2` templates are served.
 
