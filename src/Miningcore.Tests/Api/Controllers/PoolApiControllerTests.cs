@@ -157,6 +157,8 @@ public class PoolApiControllerTests
             {
                 [nameof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra.
                     MinimumConfirmations)] = 30,
+                [nameof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra.
+                    MinersPayTxFees)] = true,
             }),
     };
 

@@ -266,7 +266,11 @@ internal static class PaymentProcessingExtraProjection
                 Field<int?>(nameof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra.
                         MinimumConfirmations),
                     static (result, name, value, wireValue) =>
-                        result.SetMinimumConfirmations(name, value, wireValue))),
+                        result.SetMinimumConfirmations(name, value, wireValue)),
+                Field<bool?>(nameof(Miningcore.Blockchain.Zecnero.Configuration.ZecneroPaymentProcessingConfigExtra.
+                        MinersPayTxFees),
+                    static (result, name, value, wireValue) =>
+                        result.SetMinersPayTxFees(name, value, wireValue))),
             [CoinFamily.Zano] =
                 Contract<ZanoPoolPaymentProcessingConfigExtra>(
                 Field<decimal?>(nameof(ZanoPoolPaymentProcessingConfigExtra.

@@ -67,6 +67,7 @@ public class ZecneroPayoutHandler : PayoutHandlerBase,
     private ZecneroWalletClient wallet;
     private ZecneroPayoutLedger ledger;
     private int minConfirmations;
+    private bool minersPayTxFees;
 
     protected override string LogCategory => "Zecnero Payout Handler";
 
@@ -89,6 +90,7 @@ public class ZecneroPayoutHandler : PayoutHandlerBase,
         var extra = pc.PaymentProcessing?.Extra?.SafeExtensionDataAs<ZecneroPaymentProcessingConfigExtra>();
 
         minConfirmations = EffectiveMinimumConfirmations(extra?.MinimumConfirmations);
+        minersPayTxFees = extra?.MinersPayTxFees == true;
 
         var jsonSerializerSettings = ctx.Resolve<JsonSerializerSettings>();
 
@@ -255,7 +257,8 @@ public class ZecneroPayoutHandler : PayoutHandlerBase,
         var cycle = new ZecneroPayoutCycle(poolConfig.Id, ledger, wallet.CallAsync, PersistFinalAsync,
             () => clock.Now,
             message => logger.Info(() => $"[{LogCategory}] {message}"),
-            message => logger.Warn(() => $"[{LogCategory}] {message}"));
+            message => logger.Warn(() => $"[{LogCategory}] {message}"),
+            minersPayTxFees);
 
         var due = balances
             .Select(x => new ZecneroLedgerPayment { Address = x.Address, Amount = (long) Math.Floor(x.Amount * ZecneroConstants.SmallestUnit) })
@@ -265,9 +268,11 @@ public class ZecneroPayoutHandler : PayoutHandlerBase,
     }
 
     /// <summary>Debits the balances of a batch whose transaction is final, and records the payments.</summary>
-    private async Task PersistFinalAsync(ZecneroLedgerBatch batch)
+    private async Task PersistFinalAsync(ZecneroLedgerBatch batch, ZecneroLedgerPayment[] debits)
     {
-        var paid = batch.Payments
+        // What is recorded as paid is what leaves the balance: with the
+        // miners paying the fees, the amount received plus the share of fees.
+        var paid = debits
             .Select(x => new Balance { PoolId = poolConfig.Id, Address = x.Address, Amount = x.Amount / ZecneroConstants.SmallestUnit })
             .ToArray();
 
