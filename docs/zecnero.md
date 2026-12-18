@@ -68,11 +68,53 @@ default 20; see Mining).
 - The ledger file is part of the pool's accounting: back it up with the database, and never
   delete it while it lists a batch.
 
+### Who pays the transaction fees
+
+By default the pool's wallet pays them: the fee of every payment transaction and the fee of
+every shielding transaction. The wallet then needs more than what it owes; with a pool fee
+of 0 % it holds exactly what it owes and the last payments are refused (`InsufficientFunds`).
+
+`"minersPayTxFees": true` in `paymentProcessing` makes the miners pay them:
+
+- What is charged: the real fee of the payment transaction, and the real fees of the
+  shielding transactions made since the previous payment of that pool.
+- How it is split: between the payments of the transaction, in proportion to the balance
+  each one settles (rounded down; the units left go to the largest balances).
+- The wallet has no fee-subtracting send and only tells a fee once the transaction is
+  built. The amounts sent are worked out from the expected fee (ZIP-317: 5,000 per action,
+  one action per payment and one for the change, at least two). When the wallet answers
+  `InsufficientFunds`, the batch is asked once more with the largest fee the wallet ever
+  pays (0.01 ZMR).
+- When the transaction is final each miner is debited what it received plus its share of
+  what was really paid. A fee lower than expected stays in the miners' balances; a fee
+  higher than expected is carried to the next batch.
+- Fees the wallet has paid and no miner has been charged yet are kept as `CarriedFees` in
+  the ledger file, written with the batches. The file is now an object (`Batches`,
+  `CarriedFees`); a file of the earlier format (the list of batches) is read as it is. An
+  earlier Miningcore cannot read the new format and stops its payouts on it.
+- The payment recorded for a miner is what left its balance: the amount received plus its
+  share of the fees.
+
+Limits: the pools of a coin share one wallet, and the shielding fees are charged to the
+miners of the pool whose cycle did the shielding; a shield whose answer is lost is not
+charged; a balance the fees would reach is not paid (the batch waits).
+
 ## Tried
 
 Regtest with Mainnet's rules (zecnerod 1.0.0, zecnero-wallet 0.4.2, xmrig-zecnero
 6.26.0-zmr), 2026-12-13: shares, blocks accepted by the node, orphan classification,
 credit at 21, deferral on insufficient funds, one payment debited once final.
+
+Miners paying the fees, same Regtest, 2026-12-18 (two pools, pool fee 0 %, a wallet that
+held more than it owed): the wallet's answers carry `fee` for `send` and `shield`; 0.00015
+for two payments and 0.0001 for one, as expected; three shields (0.0003, 0.0002, 0.00165)
+charged with the next payment's 0.00015 to its two miners, 131,429 and 98,571 units for
+balances of 6.25015 and 4.68764981; a batch built while that one was in flight charged only
+its own fee; what the miners' wallet received (20.31062613) plus the fees charged
+(0.00232368) is what was debited (20.31294981); a batch of the earlier format settled as it
+was. Unit-tested only, against a stand-in: a wallet holding exactly what it owes, the
+second request at the largest fee, a fee lower or higher than expected, `rejected` and
+`expired`, a wallet that tells no fee.
 
 Not tried: a real network difficulty, the RandomX key change at block 2,113, the Testnet,
 Mainnet, `rejected` and `expired` against a real wallet (unit-tested against a stand-in).

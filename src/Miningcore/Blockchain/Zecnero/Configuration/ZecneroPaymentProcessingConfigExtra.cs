@@ -7,4 +7,11 @@ public class ZecneroPaymentProcessingConfigExtra
     /// under 21, the first depth no reorganization can reach.
     /// </summary>
     public int? MinimumConfirmations { get; set; }
+
+    /// <summary>
+    /// The miners pay the fees of the payout transactions and of the
+    /// shielding transactions before them, each in proportion to what it is
+    /// paid. Off by default: the pool's wallet pays them.
+    /// </summary>
+    public bool MinersPayTxFees { get; set; }
 }

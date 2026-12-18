@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Miningcore.Blockchain.Zecnero;
 
@@ -6,7 +7,22 @@ namespace Miningcore.Blockchain.Zecnero;
 public class ZecneroLedgerPayment
 {
     public string Address { get; set; }
+
+    /// <summary>What the wallet is asked to send.</summary>
     public long Amount { get; set; }
+
+    /// <summary>
+    /// The balance this payment settles, when the miners pay the transaction
+    /// fees: what is sent is that balance less the miner's share of the fees.
+    /// Zero in a batch written without that setting: the balance is the
+    /// amount sent.
+    /// </summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public long Due { get; set; }
+
+    /// <summary>The balance this payment settles.</summary>
+    [JsonIgnore]
+    public long Balance => Due > 0 ? Due : Amount;
 }
 
 /// <summary>
@@ -23,6 +39,36 @@ public class ZecneroLedgerBatch
     public string TxId { get; set; }
 
     public DateTime Created { get; set; }
+
+    /// <summary>The miners of this batch pay the transaction fees.</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public bool MinersPayFees { get; set; }
+
+    /// <summary>Fees paid earlier by the wallet that this batch takes back from its miners.</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public long CarriedIn { get; set; }
+
+    /// <summary>The fee the batch's transaction was expected to cost when it was built.</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public long ExpectedFee { get; set; }
+
+    /// <summary>The fee the wallet says the transaction pays; known with the transaction id.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public long? Fee { get; set; }
+}
+
+/// <summary>What the ledger file of a pool holds.</summary>
+public class ZecneroLedgerState
+{
+    public List<ZecneroLedgerBatch> Batches { get; set; } = new();
+
+    /// <summary>
+    /// When the miners pay the transaction fees: fees the wallet has paid
+    /// and no settled batch has taken back yet, in the smallest unit.
+    /// Negative when miners were charged more than the wallet has paid so
+    /// far. The batches in flight are not counted here until they settle.
+    /// </summary>
+    public long CarriedFees { get; set; }
 }
 
 /// <summary>
@@ -44,23 +90,41 @@ public class ZecneroPayoutLedger
 
     public string Path => path;
 
-    public List<ZecneroLedgerBatch> Load()
+    public ZecneroLedgerState Load()
     {
         if(!File.Exists(path))
-            return new List<ZecneroLedgerBatch>();
+            return new ZecneroLedgerState();
 
         // A file that cannot be read stops payouts rather than being taken
         // for an empty one: what it lists may already have been sent.
-        var batches = JsonConvert.DeserializeObject<List<ZecneroLedgerBatch>>(File.ReadAllText(path));
+        ZecneroLedgerState state;
 
-        if(batches == null || batches.Any(x => string.IsNullOrEmpty(x?.RequestId) || x.Payments == null || x.Payments.Length == 0))
+        try
+        {
+            var token = JToken.Parse(File.ReadAllText(path));
+
+            // Before the miners could pay the fees the file was the list of
+            // batches itself.
+            state = token.Type == JTokenType.Array
+                ? new ZecneroLedgerState { Batches = token.ToObject<List<ZecneroLedgerBatch>>() }
+                : token.ToObject<ZecneroLedgerState>();
+        }
+
+        catch(JsonException ex)
+        {
+            throw new InvalidDataException($"The payout ledger {path} is not readable", ex);
+        }
+
+        if(state?.Batches == null || state.Batches.Any(x => string.IsNullOrEmpty(x?.RequestId) || x.Payments == null || x.Payments.Length == 0))
             throw new InvalidDataException($"The payout ledger {path} is not readable");
 
-        return batches;
+        return state;
     }
 
-    public void Save(List<ZecneroLedgerBatch> batches)
+    public void Save(ZecneroLedgerState state)
     {
+        ArgumentNullException.ThrowIfNull(state);
+
         var directory = System.IO.Path.GetDirectoryName(path);
 
         if(!string.IsNullOrEmpty(directory))
@@ -71,7 +135,7 @@ public class ZecneroPayoutLedger
         using(var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             using var writer = new StreamWriter(stream);
-            writer.Write(JsonConvert.SerializeObject(batches, Formatting.Indented));
+            writer.Write(JsonConvert.SerializeObject(state, Formatting.Indented));
             writer.Flush();
             stream.Flush(true);
         }
